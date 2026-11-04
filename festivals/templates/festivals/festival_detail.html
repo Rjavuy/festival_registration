@@ -15,11 +15,11 @@
                 <h1 class="h2 card-title">{{ festival.name }}</h1>
                 <p class="card-text">
                     <strong>Дата проведения:</strong>
-                    {{ festival.festival_date|date:"d.m.Y" }}
+                    {{ festival.date_display }}
                 </p>
                 <p class="card-text">
                     <strong>Мест:</strong>
-                    {{ festival.max_places }}, занято {{ taken }}
+                    {{ festival.max_places }}, занято {{ festival.taken }}
                 </p>
                 <p class="card-text">
                     Статус на сегодня:
@@ -37,7 +37,7 @@
             {% for application in festival_applications %}
                 <li class="list-group-item d-flex justify-content-between">
                     <a href="{% url 'applications:detail' application.id %}">
-                        {{ application.participant.name }}
+                        {{ application.participant_name }}
                     </a>
                     {% include "applications/includes/application_status.html" %}
                 </li>

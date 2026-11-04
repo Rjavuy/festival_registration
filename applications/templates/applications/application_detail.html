@@ -15,15 +15,15 @@
                 <h1 class="h2 card-title">Заявка №{{ application.id }}</h1>
                 <p class="card-text">
                     <strong>Фестиваль:</strong>
-                    <a href="{% url 'festivals:detail' application.festival.id %}">
-                        {{ application.festival.name }}</a>,
-                    {{ application.festival.festival_date|date:"d.m.Y" }}
+                    <a href="{% url 'festivals:detail' application.festival_id %}">
+                        {{ application.festival_name }}</a>,
+                    {{ application.festival_date }}
                 </p>
                 <p class="card-text">
                     <strong>Участник:</strong>
-                    {{ application.participant.name }},
-                    {{ application.participant.email|lower }},
-                    {{ application.participant.phone|default:"телефон не указан" }}
+                    {{ application.participant_name }},
+                    {{ application.email|lower }},
+                    {{ application.phone|default:"телефон не указан" }}
                 </p>
                 <p class="card-text">
                     <strong>Статус:</strong>

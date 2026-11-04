@@ -6,5 +6,6 @@ app_name = "applications"
 
 urlpatterns = [
     path("", views.applications, name="list"),
+    path("statistics/", views.statistics, name="statistics"),
     path("<int:application_id>/", views.application_detail, name="detail"),
 ]

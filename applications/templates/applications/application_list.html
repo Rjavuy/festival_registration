@@ -5,11 +5,27 @@
 {% block content %}
     <h1 class="mb-3">Заявки</h1>
     <p class="text-muted">
-        Всего: {{ applications|length }}.
-        {% for status, count in statistics %}
-            {{ status }}: {{ count }}{% if not forloop.last %},{% endif %}
+        Показано: {{ applications|length }}.
+        {% for item in statistics %}
+            {{ item.status }}: {{ item.applications_count }}{% if not forloop.last %},{% endif %}
         {% endfor %}
     </p>
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-sm-6 col-md-4">
+            <select name="status" class="form-select" aria-label="Статус заявки">
+                <option value="">Все статусы</option>
+                {% for status in statuses %}
+                    <option value="{{ status }}"{% if status == selected_status %} selected{% endif %}>
+                        {{ status }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Показать</button>
+        </div>
+    </form>
 
     <div class="list-group">
         {% for application in applications %}
@@ -20,10 +36,10 @@
             >
                 <span>
                     №{{ application.id }}.
-                    {{ application.participant.name }} –
-                    {{ application.festival.name|truncatechars:40 }}
+                    {{ application.participant_name }} –
+                    {{ application.festival_name|truncatechars:40 }}
                     <small class="text-muted">
-                        ({{ application.festival.festival_date|date:"d.m.Y" }})
+                        ({{ application.festival_date }})
                     </small>
                 </span>
                 {% include "applications/includes/application_status.html" %}

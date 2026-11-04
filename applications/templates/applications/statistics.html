@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Статистика – Фестивали{% endblock %}
+
+{% block content %}
+    <h1 class="mb-3">Статистика</h1>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card text-center h-100">
+                <div class="card-body">
+                    <div class="display-6">{{ summary.festivals_count }}</div>
+                    <div class="text-muted">фестивалей</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card text-center h-100">
+                <div class="card-body">
+                    <div class="display-6">{{ active_count }}</div>
+                    <div class="text-muted">активных заявок</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card text-center h-100">
+                <div class="card-body">
+                    <div class="display-6">{{ summary.total_places|default:0 }}</div>
+                    <div class="text-muted">мест всего, в среднем {{ summary.avg_places|default:0 }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card text-center h-100">
+                <div class="card-body">
+                    <div class="fs-5">{{ summary.first_date|default:"–" }}</div>
+                    <div class="fs-5">{{ summary.last_date|default:"–" }}</div>
+                    <div class="text-muted">первый и последний фестиваль</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <section class="col-md-6">
+            <h2 class="h5">Заявки по статусам</h2>
+            <table class="table table-sm">
+                <thead><tr><th>Статус</th><th class="text-end">Заявок</th></tr></thead>
+                <tbody>
+                    {% for item in status_counts %}
+                        <tr>
+                            <td>{{ item.status }}</td>
+                            <td class="text-end">{{ item.applications_count }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="2" class="text-muted">Заявок нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+
+        <section class="col-md-6">
+            <h2 class="h5">Активность участников</h2>
+            <table class="table table-sm">
+                <thead>
+                    <tr><th>Участник</th><th class="text-end">Заявок</th><th class="text-end">Активных</th></tr>
+                </thead>
+                <tbody>
+                    {% for item in participants %}
+                        <tr>
+                            <td>{{ item.name }}</td>
+                            <td class="text-end">{{ item.total_count }}</td>
+                            <td class="text-end">{{ item.active_count }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="text-muted">Участников нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+
+        <section class="col-md-6">
+            <h2 class="h5">Заполненность фестивалей</h2>
+            <table class="table table-sm">
+                <thead>
+                    <tr><th>Фестиваль</th><th class="text-end">Занято</th><th class="text-end">Свободно</th></tr>
+                </thead>
+                <tbody>
+                    {% for item in festival_load %}
+                        <tr>
+                            <td><a href="{% url 'festivals:detail' item.id %}">{{ item.name }}</a></td>
+                            <td class="text-end">{{ item.taken }} из {{ item.max_places }}</td>
+                            <td class="text-end">{{ item.free }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="text-muted">Фестивалей нет.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+
+        <section class="col-md-6">
+            <h2 class="h5">Популярные фестивали</h2>
+            <form method="get" class="d-flex align-items-center gap-2 mb-2">
+                <label for="min" class="text-muted small">Активных заявок не меньше</label>
+                <input type="number" id="min" name="min" min="0" value="{{ min_count }}"
+                       class="form-control form-control-sm" style="width: 5rem">
+                <button type="submit" class="btn btn-sm btn-outline-primary">Показать</button>
+            </form>
+            <ul class="list-group">
+                {% for item in popular %}
+                    <li class="list-group-item d-flex justify-content-between">
+                        <a href="{% url 'festivals:detail' item.id %}">{{ item.name }}</a>
+                        <span class="badge bg-primary">{{ item.active_count }}</span>
+                    </li>
+                {% empty %}
+                    <li class="list-group-item text-muted">Нет фестивалей с таким числом заявок.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    </div>
+{% endblock %}

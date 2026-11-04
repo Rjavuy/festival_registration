@@ -3,8 +3,36 @@
 {% block title %}Фестивали{% endblock %}
 
 {% block content %}
-    <h1 class="mb-3">Фестивали</h1>
-    <p class="text-muted">Всего фестивалей: {{ items|length }}</p>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="mb-0">Фестивали</h1>
+        <a href="{% url 'festivals:available' %}" class="btn btn-outline-primary">
+            Найти фестиваль со свободными местами
+        </a>
+    </div>
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-sm-8 col-md-6">
+            <input
+                type="search"
+                name="q"
+                value="{{ query }}"
+                class="form-control"
+                placeholder="Название фестиваля"
+                aria-label="Название фестиваля"
+            >
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Найти</button>
+            {% if query %}
+                <a href="{% url 'festivals:list' %}" class="btn btn-link">Сбросить</a>
+            {% endif %}
+        </div>
+    </form>
+
+    <p class="text-muted">
+        {% if query %}Найдено по запросу «{{ query }}»{% else %}Всего фестивалей{% endif %}:
+        {{ items|length }}
+    </p>
 
     {% for item in items %}
         {% include "festivals/includes/festival_card.html" %}
