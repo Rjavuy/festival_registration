@@ -7,17 +7,22 @@
 проверяют их и присваивают статус. Консольная версия (ПР2–ПР3) дополнена
 веб-интерфейсом на Django (ПР5), страницы которого
 формируются шаблонами Django (ПР6). На ПР7 данные перенесены из JSON в
-реляционную базу SQLite, а веб-страницы получают их SQL-запросами.
+реляционную базу SQLite и получались SQL-запросами, на ПР9 сущности описаны
+моделями Django, а веб-страницы получают данные через Django ORM.
 
 ## Используемые технологии
 
 - Python 3;
 - Django 5.2 – веб-фреймворк;
-- SQLite, язык SQL и модуль `sqlite3` – хранение и выборка данных;
+- Django ORM, модели и миграции – доступ к данным (ПР9);
+- SQLite – СУБД (`db.sqlite3` – база Django, `data/festivals.sqlite` –
+  база ПР7, источник для переноса);
+- язык SQL и модуль `sqlite3` – SQL-слой ПР7;
+- Django Debug Toolbar – просмотр SQL-запросов ORM при разработке;
 - Django Template Language (DTL) – шаблоны страниц;
 - HTML5, CSS3 и Bootstrap 5.3 – разметка и оформление страниц;
 - JavaScript – небольшое клиентское поведение интерфейса;
-- pytest – автоматизированные тесты;
+- pytest и pytest-django – автоматизированные тесты;
 - flake8 – проверка качества кода.
 
 ## Целевая аудитория
@@ -53,8 +58,9 @@
 - статистика заявок по статусам;
 - сохранение данных в JSON между запусками (консольная версия);
 - веб: список фестивалей с поиском по названию, поиск фестивалей со
-  свободными местами на выбранную дату, список заявок с фильтром по
-  статусу, страница статистики – данные из SQLite.
+  свободными местами на выбранную дату, список заявок с поиском,
+  фильтрами, сортировкой и постраничным выводом, страница статистики –
+  данные через Django ORM.
 
 ## Основные классы
 
@@ -133,18 +139,18 @@ Application
 
 ## Веб-интерфейс (Django)
 
-Django-проект `festival_site` (настройки, корневые маршруты) и три
+Django-проект `festival_site` (настройки, корневые маршруты) и четыре
 Django-приложения:
 
 | Приложение | Назначение |
 |---|---|
 | `homepage` | главная страница, обработчик 404, общие статические файлы |
-| `festivals` | страницы фестивалей |
-| `applications` | страницы заявок |
+| `festivals` | модель `Festival`, страницы фестивалей |
+| `participants` | модель `Participant` (ПР9), страниц пока нет |
+| `applications` | модель `Application`, страницы заявок и статистики |
 
-Отдельное приложение для участников пока не создаётся: работа с
-пользователями (регистрация, вход) будет реализована вместе с
-аутентификацией Django.
+`Participant` – участник предметной области, а не модель аутентификации
+Django: регистрация и вход будут реализованы позже.
 
 | URL | Имя маршрута | View-функция | Шаблон |
 |---|---|---|---|
@@ -156,15 +162,15 @@ Django-приложения:
 | `/applications/statistics/` | `applications:statistics` | `applications.views.statistics()` | `applications/statistics.html` |
 | `/applications/<int:application_id>/` | `applications:detail` | `applications.views.application_detail()` | `applications/application_detail.html` |
 
-Если фестиваль или заявка с указанным идентификатором не найдены, шаблон
-выводит сообщение «не найден(а)», а view-функция передаёт в `render()`
-параметр `status=404`. Для адресов, которым не соответствует ни один
-маршрут, настроен обработчик `handler404 = "homepage.views.page_not_found"`
-(шаблон `homepage/404.html`, виден при `DEBUG = False`).
+Если фестиваль или заявка с указанным идентификатором не найдены,
+`get_object_or_404()` возвращает ответ 404. Для таких ответов и адресов без
+маршрута настроен обработчик `handler404 = "homepage.views.page_not_found"`
+(шаблон `homepage/404.html`, виден при `DEBUG = False`; при `DEBUG = True`
+Django показывает отладочную страницу 404).
 
-View-функции не формируют HTML: с ПР7 они выполняют SQL-запросы к базе
-SQLite (см. раздел «База данных SQLite»), складывают результат в словарь
-контекста и вызывают `render(request, "имя_шаблона.html", context)`.
+View-функции не формируют HTML: с ПР9 они получают данные через Django ORM
+(см. раздел «Django ORM (ПР9)»), складывают результат в словарь контекста и
+вызывают `render(request, "имя_шаблона.html", context)`.
 Текстовые данные экранируются шаблонизатором автоматически.
 
 ## Шаблоны Django (ПР6)
@@ -196,8 +202,8 @@ SQLite (см. раздел «База данных SQLite»), складываю
 ### Контекст, циклы и условия
 
 Например, список фестивалей получает `{"items": [...]}`, где для каждого
-фестиваля SQL-запрос уже вычислил свободные места `free` и признак
-`is_open`; шаблон перебирает их циклом
+фестиваля ORM-запрос (`annotate()`) уже вычислил свободные места `free` и
+признак `is_open`; шаблон перебирает их циклом
 `{% for item in items %} ... {% empty %} ... {% endfor %}` и через
 `{% if %} / {% elif %} / {% else %}` выбирает бейдж «завершён», «мест нет»
 или «приём заявок». Статус заявки выводится по `application.is_active`.
@@ -219,13 +225,12 @@ SQLite (см. раздел «База данных SQLite»), складываю
 ### Фильтры
 
 - `{{ items|length }}`, `{{ applications|length }}` – количество элементов;
+- `{{ festival.festival_date|date:"d.m.Y" }}` – формат даты (поле `DateField`);
 - `{{ item.name|default:"Без названия" }}`,
-  `{{ application.phone|default:"телефон не указан" }}` – значение по умолчанию;
+  `{{ application.participant.phone|default:"телефон не указан" }}` – значение по умолчанию;
 - `{{ application.festival_name|truncatechars:40 }}` – сокращение длинного названия;
-- `{{ application.email|lower }}` – нижний регистр.
-
-Даты из SQLite приходят строками `YYYY-MM-DD`, поэтому в формат `ДД.ММ.ГГГГ`
-их переводит сам запрос: `strftime('%d.%m.%Y', festival_date)`.
+- `{{ application.participant.email|lower }}` – нижний регистр;
+- `{{ summary.avg_places|floatformat:1 }}` – округление числа.
 
 Фильтры только форматируют вывод, бизнес-логика остаётся в Python.
 
@@ -243,10 +248,139 @@ SQLite (см. раздел «База данных SQLite»), складываю
 Подключение в `base.html`: `{% load static %}` и
 `{% static 'homepage/css/style.css' %}`.
 
-Веб-интерфейс только отображает данные; Django ORM и формы ещё не
-используются. Добавление фестивалей, регистрация участников, подача,
+Веб-интерфейс только отображает данные; формы ещё не используются. Добавление фестивалей, регистрация участников, подача,
 одобрение и отмена заявок доступны в консольной версии (JSON) и появятся
 в вебе вместе с формами Django.
+
+## Django ORM (ПР9)
+
+### Текущий этап разработки
+
+На ПР9 слой доступа к данным веб-приложения переведён с SQL-запросов
+(`sqlite3`) на Django ORM:
+
+- сущности описаны моделями Django `Festival`, `Participant`, `Application`;
+- связи «многие к одному» – `ForeignKey` в модели `Application`;
+- структура базы создаётся миграциями (`*/migrations/0001_initial.py`);
+- данные перенесены из базы ПР7 `data/festivals.sqlite` в базу Django
+  `db.sqlite3` скриптом `db/import_sqlite_to_orm.py` с сохранением
+  идентификаторов и связей;
+- все представления получают данные через ORM, SQL и `sqlite3` в них нет;
+- список заявок получил поиск, фильтры, сортировку и пагинацию.
+
+Выбрана стратегия «таблицы, управляемые Django, + перенос данных»: база ПР7
+не изменяется и остаётся источником, Django работает с `db.sqlite3`
+(`DATABASES` в `settings.py` не менялся). Файлы SQL-слоя ПР7
+(`sql/*.sql`, `db/database.py`, `db/import_json.py`) сохранены как
+предыдущая реализация, представления их больше не используют.
+
+### Модели и связи
+
+```text
+Festival (1) ──< Application >── (1) Participant
+       festival.applications          participant.applications
+```
+
+`Festival` – `festivals/models.py`:
+
+| Поле | Тип | Параметры |
+|---|---|---|
+| `id` | BigAutoField | первичный ключ, создаётся Django |
+| `name` | CharField | `max_length=200` |
+| `festival_date` | DateField | дата, а не строка |
+| `max_places` | PositiveIntegerField | только неотрицательные числа |
+
+Метод `is_registration_open(on_date)`, `Meta.ordering = ["festival_date", "pk"]`.
+
+`Participant` – `participants/models.py`:
+
+| Поле | Тип | Параметры |
+|---|---|---|
+| `name` | CharField | `max_length=200` |
+| `email` | EmailField | `unique=True` |
+| `phone` | CharField | `max_length=20`, `blank=True`, `default=""` – необязателен |
+| `birth_date` | DateField | |
+
+`Application` – `applications/models.py`:
+
+| Поле | Тип | Параметры |
+|---|---|---|
+| `festival` | ForeignKey → `Festival` | `on_delete=PROTECT`, `related_name="applications"` |
+| `participant` | ForeignKey → `Participant` | `on_delete=PROTECT`, `related_name="applications"` |
+| `status` | CharField | `choices=Application.Status`, `default="Отправлена"` |
+
+`PROTECT` запрещает удалить фестиваль или участника, у которых есть заявки
+(история заявок не теряется). В базе поля `festival` и `participant`
+хранятся столбцами `festival_id` и `participant_id`. Свойство `is_active`
+(заявка занимает место) и метод `cancel()` (`save(update_fields=["status"])`).
+Модели зарегистрированы в административной панели (`admin.py`).
+
+### Миграции и перенос данных
+
+```text
+python manage.py makemigrations     # создать файлы миграций по моделям
+python manage.py migrate            # применить их к db.sqlite3
+python manage.py showmigrations     # проверить: [X] – применена
+python manage.py sqlmigrate applications 0001   # посмотреть SQL миграции
+python db/inspect_source_db.py      # изучить базу ПР7 (только чтение)
+python db/import_sqlite_to_orm.py   # перенести данные в модели ORM
+```
+
+Скрипт переноса читает таблицы `data/festivals.sqlite`, преобразует даты
+`YYYY-MM-DD` в `date`, создаёт записи через `update_or_create(pk=...)`
+внутри `transaction.atomic()` в порядке «фестивали и участники → заявки» и
+выводит количество записей (4 фестиваля, 3 участника, 5 заявок). Повторный
+запуск обновляет те же записи, а не дублирует их.
+
+`db.sqlite3` не хранится в Git (`.gitignore`): после клонирования база
+создаётся миграциями и заполняется скриптом переноса.
+
+### ORM-запросы проекта
+
+| Вид | ORM-выражение | Где |
+|---|---|---|
+| набор объектов | `Festival.objects.order_by("name")`, `Participant.objects.order_by("name")` | формы фильтров заявок |
+| один объект | `get_object_or_404(festivals_with_places(today), pk=festival_id)` | `/festivals/<id>/` |
+| один объект + связи | `get_object_or_404(Application.objects.select_related("festival", "participant"), pk=...)` | `/applications/<id>/` |
+| фильтр по одному полю | `.filter(status=status)` | `/applications/?status=` |
+| фильтр по нескольким условиям | `.filter(festival_date__gte=on_date, free__gte=places)` | `/festivals/available/` |
+| фильтр по связанной модели | `.filter(festival__festival_date__gte=on_date)` | `/applications/?date_from=` |
+| фильтр по внешним ключам | `.filter(festival_id=...)`, `.filter(participant_id=...)` | `/applications/` |
+| `exclude()` | `Application.objects.exclude(status__in=[...]).count()` – кроме отменённых и отклонённых | `/` |
+| поиск по строке | `.filter(name__icontains=query)` | `/festivals/?q=` |
+| поиск по нескольким полям | `Q(participant__name__icontains=q) \| Q(participant__email__icontains=q) \| Q(festival__name__icontains=q)` | `/applications/?q=` |
+| сортировка | `order_by(*SORT_FIELDS[sort])` – словарь допустимых полей, в т.ч. `festival__name`, `-id` | `/applications/?sort=` |
+| обратная связь | `festival.applications.select_related("participant").order_by("participant__name")` | `/festivals/<id>/` |
+| `annotate()` + `F()` + `values()` | `annotate(festival_name=F("festival__name"), ...).values(...)` | `/applications/` |
+| `annotate()` с условным `Count` | `Count("applications", filter=Q(applications__status__in=ACTIVE))`, `free=F("max_places") - F("taken")` | `/festivals/`, статистика |
+| `aggregate()` | `Festival.objects.aggregate(Count, Sum, Avg, Min, Max)` | статистика |
+| группировка | `Application.objects.values("status").annotate(applications_count=Count("id"))` | `/applications/`, статистика |
+| `count()` | `Application.objects.filter(status__in=ACTIVE).count()` | статистика |
+| срез (LIMIT) | `Festival.objects.filter(festival_date__gte=today).order_by("festival_date")[:3]` | `/` |
+| пагинация | `Paginator(applications_list, 3).get_page(request.GET.get("page"))` | `/applications/` |
+
+`Count(..., filter=Q(...))` считает только активные заявки и сохраняет в
+выборке фестивали и участников без заявок (значение 0) – аналог `LEFT JOIN`
+из ПР7. Ограничение SQLite: `icontains` не учитывает регистр только для
+латиницы, поэтому «джаз» находит «Зимний джазовый фестиваль», а «ДЖАЗ» – нет.
+
+### Список заявок: фильтры, сортировка, пагинация
+
+`/applications/` принимает GET-параметры: `q` (поиск), `status` (статус или
+`active`), `festival`, `participant` (идентификаторы), `date_from` (фестивали
+не раньше даты), `sort` (`id`, `new`, `date`, `festival`, `participant`,
+`status`), `page`. Некорректные значения не приводят к ошибке: неверная
+дата выводит предупреждение, нечисловые идентификаторы и неизвестная
+сортировка игнорируются, неверный номер страницы даёт первую страницу.
+Фильтры применяются, затем сортировка, затем пагинация (3 заявки на
+страницу). Ссылки страниц формируются тегом `{% querystring page=... %}`,
+поэтому фильтры и сортировка сохраняются при переходе.
+
+### Django Debug Toolbar
+
+При `DEBUG = True` (кроме запуска тестов) подключается панель Django Debug
+Toolbar: на вкладке SQL видны запросы, которые сформировал ORM, в том числе
+`JOIN` от `select_related()`.
 
 ## База данных SQLite (ПР7)
 
@@ -258,13 +392,11 @@ SQLite (см. раздел «База данных SQLite»), складываю
 - таблицы созданы командами из `sql/schema.sql`;
 - данные перенесены из JSON скриптом `db/import_json.py`;
 - SQL-запросы сохранены с комментариями в `sql/queries.sql` (17 запросов);
-- Django-представления получают данные из SQLite через модуль `sqlite3`;
-- страницы фестивалей, поиска фестивалей со свободными местами, заявок и
-  статистики работают с базой данных.
+- на ПР7 Django-представления получали данные из SQLite через `sqlite3`
+  (на ПР9 заменено на ORM).
 
 JSON-хранилище ПР2–ПР6 (`storage.py`, `data/*.json`) сохранено: им
 пользуется консольная версия, а JSON-файлы – исходные данные для импорта.
-Django ORM будет подключена на следующих практических работах.
 
 ### Структура базы данных
 
@@ -357,7 +489,7 @@ fetch_all(AVAILABLE_SQL, (*ACTIVE_STATUSES, selected_date, places))
 Проверить запросы вручную можно в SQLite CLI (`sqlite3 data/festivals.sqlite`)
 или в расширении SQLite Viewer для VS Code.
 
-### Страницы с данными из SQLite
+### Страницы проекта
 
 - `/` – ближайшие фестивали;
 - `/festivals/` – фестивали со свободными местами, поиск по названию,
@@ -365,7 +497,7 @@ fetch_all(AVAILABLE_SQL, (*ACTIVE_STATUSES, selected_date, places))
 - `/festivals/available/` – форма: дата и нужное число мест, результат –
   фестивали, куда на эту дату ещё можно подать заявку;
 - `/festivals/<id>/` – карточка фестиваля и заявки на него;
-- `/applications/` – заявки с фильтром по статусу и количеством по статусам;
+- `/applications/` – заявки: поиск, фильтры, сортировка, пагинация;
 - `/applications/<id>/` – карточка заявки;
 - `/applications/statistics/` – статистика (пункт меню «Статистика»).
 
@@ -381,10 +513,12 @@ festival_registration/
 ├── manage.py          – управление Django-проектом
 ├── main.py            – консольная версия: меню и сценарии
 ├── storage.py         – загрузка и сохранение: JSON <-> объекты
-├── db/                – слой базы данных SQLite (ПР7)
+├── db/                – SQL-слой (ПР7) и перенос данных в ORM (ПР9)
 │   ├── __init__.py
 │   ├── database.py      – подключение, PRAGMA foreign_keys, выборки
-│   └── import_json.py   – перенос данных из JSON в SQLite
+│   ├── import_json.py   – перенос данных из JSON в SQLite (ПР7)
+│   ├── inspect_source_db.py    – инспекция базы ПР7 (ПР9)
+│   └── import_sqlite_to_orm.py – перенос базы ПР7 в модели ORM (ПР9)
 ├── sql/
 │   ├── schema.sql       – создание таблиц
 │   └── queries.sql      – SQL-запросы проекта
@@ -409,7 +543,10 @@ festival_registration/
 │   │   └── 404.html
 │   ├── urls.py
 │   └── views.py
-├── festivals/         – Django-приложение: страницы фестивалей
+├── festivals/         – Django-приложение: модель Festival и страницы
+│   ├── models.py        – модель Festival (ПР9)
+│   ├── admin.py
+│   ├── migrations/0001_initial.py
 │   ├── templates/festivals/
 │   │   ├── festival_list.html
 │   │   ├── festival_detail.html
@@ -417,7 +554,14 @@ festival_registration/
 │   │   └── includes/festival_card.html
 │   ├── urls.py
 │   └── views.py
-├── applications/      – Django-приложение: страницы заявок
+├── participants/      – Django-приложение: модель Participant (ПР9)
+│   ├── models.py
+│   ├── admin.py
+│   └── migrations/0001_initial.py
+├── applications/      – Django-приложение: модель Application и страницы
+│   ├── models.py        – модель Application (ПР9)
+│   ├── admin.py
+│   ├── migrations/0001_initial.py
 │   ├── templates/applications/
 │   │   ├── application_list.html
 │   │   ├── application_detail.html
@@ -435,14 +579,17 @@ festival_registration/
 │   ├── participants.json
 │   ├── applications.json
 │   └── festivals.sqlite – база данных SQLite (ПР7)
+├── db.sqlite3         – база Django (создаётся migrate, в Git не хранится)
 └── tests/
+    ├── conftest.py      – фикстуры: тестовая база с данными проекта
     ├── test_festivals.py
     ├── test_participants.py
     ├── test_applications.py
     ├── test_storage.py
     ├── test_validators.py
     ├── test_database.py – схема, импорт, ключи, параметры
-    └── test_web.py      – страницы Django с данными из SQLite
+    ├── test_orm.py      – модели, связи, миграции, перенос (ПР9)
+    └── test_web.py      – страницы Django с данными через ORM
 ```
 
 ## Запуск
@@ -456,13 +603,14 @@ pip install -r requirements.txt
 Веб-версия:
 
 ```text
-python -m db.import_json
 python manage.py migrate
+python db/import_sqlite_to_orm.py
 python manage.py runserver
 ```
 
-Команда `python -m db.import_json` нужна, если файла
-`data/festivals.sqlite` нет или его нужно пересоздать из JSON.
+`migrate` создаёт таблицы в `db.sqlite3`, скрипт переносит в них данные из
+`data/festivals.sqlite`. Если файла `data/festivals.sqlite` нет, сначала
+выполнить `python -m db.import_json` (создаёт его из JSON).
 
 После запуска открыть в браузере http://127.0.0.1:8000/
 
@@ -482,8 +630,10 @@ pytest -v
 представление, операции с коллекциями, связь заявки с фестивалем и
 участником, правила подачи заявки и преобразование JSON <-> объекты.
 С ПР7 добавлены тесты базы данных (создание таблиц, внешние ключи,
-ограничения CHECK, повторный импорт, параметры `?`) и тесты страниц Django
-на временной копии базы.
+ограничения CHECK, повторный импорт, параметры `?`). С ПР9 – тесты моделей и
+связей (`PROTECT`, обратные связи, `cancel()`, CRUD), согласованности
+миграций, скрипта переноса и страниц Django (фильтры, поиск, сортировка,
+пагинация, некорректные параметры, 404) на тестовой базе pytest-django.
 
 ## Проверка качества кода
 
@@ -493,7 +643,6 @@ flake8 . --extend-exclude=venv
 
 ## План развития
 
-- перенос сущностей в модели Django ORM;
 - формы подачи и обработки заявок в веб-интерфейсе;
 - регистрация и вход пользователей;
 - разработка API;

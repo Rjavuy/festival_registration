@@ -5,7 +5,7 @@
                 {{ item.name|default:"Без названия" }}
             </h2>
             <p class="card-text text-muted mb-2">
-                {{ item.date_display }},
+                {{ item.festival_date|date:"d.m.Y" }},
                 свободно {{ item.free }} из {{ item.max_places }}
             </p>
             <a

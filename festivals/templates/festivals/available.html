@@ -48,7 +48,7 @@
                         <h3 class="h6 card-title mb-1">
                             <a href="{% url 'festivals:detail' festival.id %}">{{ festival.name }}</a>
                         </h3>
-                        <p class="card-text text-muted mb-0">{{ festival.date_display }}</p>
+                        <p class="card-text text-muted mb-0">{{ festival.festival_date|date:"d.m.Y" }}</p>
                     </div>
                     <span class="badge bg-success">
                         свободно {{ festival.free }} из {{ festival.max_places }}

@@ -5,25 +5,29 @@ from datetime import date
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 
-from db.database import fetch_all
+from applications.models import Application
+from festivals.models import Festival
 
-# Ближайшие фестивали: ORDER BY + LIMIT (sql/queries.sql, запрос 3).
-UPCOMING_SQL = """
-    SELECT
-        id,
-        name,
-        strftime('%d.%m.%Y', festival_date) AS date_display
-    FROM festivals
-    WHERE festival_date >= ?
-    ORDER BY festival_date
-    LIMIT ?;
-"""
+# Сколько ближайших фестивалей показывать на главной.
+UPCOMING_LIMIT = 3
 
 
 def index(request: HttpRequest) -> HttpResponse:
-    """Главная страница: описание приложения и ближайшие фестивали."""
+    """Главная страница: ближайшие фестивали (срез QuerySet = LIMIT)."""
+    upcoming = (
+        Festival.objects
+        .filter(festival_date__gte=date.today())
+        .order_by("festival_date")[:UPCOMING_LIMIT]
+    )
     context = {
-        "upcoming": fetch_all(UPCOMING_SQL, (date.today().isoformat(), 3)),
+        "upcoming": upcoming,
+        # exclude(): все заявки, кроме отменённых и отклонённых.
+        "applications_in_work": Application.objects.exclude(
+            status__in=[
+                Application.Status.CANCELLED,
+                Application.Status.REJECTED,
+            ],
+        ).count(),
     }
     return render(request, "homepage/index.html", context)
 

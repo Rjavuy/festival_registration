@@ -13,12 +13,14 @@
         фестиваль ещё не прошёл и остались свободные места.
     </p>
 
+    <p class="text-muted">Заявок в работе (кроме отменённых и отклонённых): {{ applications_in_work }}</p>
+
     <h2 class="h5 mt-4">Ближайшие фестивали</h2>
     <ul class="list-group mb-4">
         {% for festival in upcoming %}
             <li class="list-group-item d-flex justify-content-between">
                 <a href="{% url 'festivals:detail' festival.id %}">{{ festival.name }}</a>
-                <span class="text-muted">{{ festival.date_display }}</span>
+                <span class="text-muted">{{ festival.festival_date|date:"d.m.Y" }}</span>
             </li>
         {% empty %}
             <li class="list-group-item text-muted">Предстоящих фестивалей нет.</li>

@@ -15,7 +15,7 @@
                 <h1 class="h2 card-title">{{ festival.name }}</h1>
                 <p class="card-text">
                     <strong>Дата проведения:</strong>
-                    {{ festival.date_display }}
+                    {{ festival.festival_date|date:"d.m.Y" }}
                 </p>
                 <p class="card-text">
                     <strong>Мест:</strong>
@@ -37,7 +37,7 @@
             {% for application in festival_applications %}
                 <li class="list-group-item d-flex justify-content-between">
                     <a href="{% url 'applications:detail' application.id %}">
-                        {{ application.participant_name }}
+                        {{ application.participant.name }}
                     </a>
                     {% include "applications/includes/application_status.html" %}
                 </li>

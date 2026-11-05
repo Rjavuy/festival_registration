@@ -26,15 +26,15 @@
             <div class="card text-center h-100">
                 <div class="card-body">
                     <div class="display-6">{{ summary.total_places|default:0 }}</div>
-                    <div class="text-muted">мест всего, в среднем {{ summary.avg_places|default:0 }}</div>
+                    <div class="text-muted">мест всего, в среднем {{ summary.avg_places|default:0|floatformat:1 }}</div>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
             <div class="card text-center h-100">
                 <div class="card-body">
-                    <div class="fs-5">{{ summary.first_date|default:"–" }}</div>
-                    <div class="fs-5">{{ summary.last_date|default:"–" }}</div>
+                    <div class="fs-5">{{ summary.first_date|date:"d.m.Y"|default:"–" }}</div>
+                    <div class="fs-5">{{ summary.last_date|date:"d.m.Y"|default:"–" }}</div>
                     <div class="text-muted">первый и последний фестиваль</div>
                 </div>
             </div>
@@ -81,6 +81,17 @@
 
         <section class="col-md-6">
             <h2 class="h5">Заполненность фестивалей</h2>
+            <form method="get" class="d-flex align-items-center gap-2 mb-2">
+                <input type="hidden" name="min" value="{{ min_count }}">
+                <label for="load_sort" class="text-muted small">Сортировать</label>
+                <select id="load_sort" name="load_sort" class="form-select form-select-sm w-auto">
+                    <option value="taken"{% if load_sort == "taken" %} selected{% endif %}>по занятым местам</option>
+                    <option value="free"{% if load_sort == "free" %} selected{% endif %}>по свободным местам</option>
+                    <option value="name"{% if load_sort == "name" %} selected{% endif %}>по названию</option>
+                    <option value="date"{% if load_sort == "date" %} selected{% endif %}>по дате</option>
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-primary">Показать</button>
+            </form>
             <table class="table table-sm">
                 <thead>
                     <tr><th>Фестиваль</th><th class="text-end">Занято</th><th class="text-end">Свободно</th></tr>
@@ -102,6 +113,7 @@
         <section class="col-md-6">
             <h2 class="h5">Популярные фестивали</h2>
             <form method="get" class="d-flex align-items-center gap-2 mb-2">
+                <input type="hidden" name="load_sort" value="{{ load_sort }}">
                 <label for="min" class="text-muted small">Активных заявок не меньше</label>
                 <input type="number" id="min" name="min" min="0" value="{{ min_count }}"
                        class="form-control form-control-sm" style="width: 5rem">

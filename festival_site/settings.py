@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import sys
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -42,6 +43,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'homepage',
     'festivals',
+    'participants',
     'applications',
 ]
 
@@ -54,6 +56,15 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+# Django Debug Toolbar (ПР9): показывает SQL-запросы, которые формирует ORM.
+# Подключается только при DEBUG и не при запуске тестов.
+TESTING = 'pytest' in sys.modules or 'test' in sys.argv
+DEBUG_TOOLBAR = DEBUG and not TESTING
+if DEBUG_TOOLBAR:
+    INSTALLED_APPS.append('debug_toolbar')
+    MIDDLEWARE.insert(0, 'debug_toolbar.middleware.DebugToolbarMiddleware')
+    INTERNAL_IPS = ['127.0.0.1']
 
 ROOT_URLCONF = 'festival_site.urls'
 
@@ -77,6 +88,8 @@ WSGI_APPLICATION = 'festival_site.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+# С ПР9 данные приложения хранятся в db.sqlite3 и доступны через Django ORM.
+# data/festivals.sqlite (ПР7) – исходная база для переноса данных.
 
 DATABASES = {
     'default': {
