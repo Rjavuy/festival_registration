@@ -31,11 +31,15 @@ def test_festival_search(client):
     assert "Летний рок-фестиваль" not in html
 
 
-def test_festival_detail(client):
-    html = page(client, "/festivals/1/")
+def test_festival_detail(client, project_data):
+    from festivals.models import Festival
+
+    festival = Festival.objects.get(pk=1)
+    html = page(client, festival.get_absolute_url())
     assert "15.12.2026" in html
     assert "Анна Смирнова" in html
-    page(client, "/festivals/9999/", status=404)
+    assert festival.slug in festival.get_absolute_url()
+    page(client, "/festivals/net-takogo-festivalya/", status=404)
 
 
 def test_available_festivals(client):

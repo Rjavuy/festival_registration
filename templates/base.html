@@ -33,7 +33,11 @@
     <footer class="site-footer container mt-4 mb-3">
         <p>
             © <span id="current-year"></span>
-            Регистрация участников фестиваля
+            {{ site_name }}
+        </p>
+        <p class="text-muted small mb-0">
+            Фестивалей: {{ festivals_count|default:0 }},
+            заявок: {{ applications_count|default:0 }}
         </p>
     </footer>
 

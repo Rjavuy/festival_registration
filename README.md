@@ -8,13 +8,17 @@
 веб-интерфейсом на Django (ПР5), страницы которого
 формируются шаблонами Django (ПР6). На ПР7 данные перенесены из JSON в
 реляционную базу SQLite и получались SQL-запросами, на ПР9 сущности описаны
-моделями Django, а веб-страницы получают данные через Django ORM.
+моделями Django, а веб-страницы получают данные через Django ORM. На ПР10
+настроена административная панель Django, добавлены вычисляемое поле,
+URL-идентификатор фестиваля, менеджер заявок и контекстный процессор.
 
 ## Используемые технологии
 
 - Python 3;
 - Django 5.2 – веб-фреймворк;
 - Django ORM, модели и миграции – доступ к данным (ПР9);
+- Django Admin – административная панель с настройкой списков, поиска,
+  фильтров и встроенных форм (ПР10);
 - SQLite – СУБД (`db.sqlite3` – база Django, `data/festivals.sqlite` –
   база ПР7, источник для переноса);
 - язык SQL и модуль `sqlite3` – SQL-слой ПР7;
@@ -60,7 +64,10 @@
 - веб: список фестивалей с поиском по названию, поиск фестивалей со
   свободными местами на выбранную дату, список заявок с поиском,
   фильтрами, сортировкой и постраничным выводом, страница статистики –
-  данные через Django ORM.
+  данные через Django ORM;
+- администрирование фестивалей, участников и заявок в `/admin/`:
+  вычисляемые столбцы, поиск, фильтры, встроенные заявки в карточках,
+  массовые действия и переход на страницу объекта сайта.
 
 ## Основные классы
 
@@ -157,7 +164,7 @@ Django: регистрация и вход будут реализованы п�
 | `/` | `homepage:index` | `homepage.views.index()` | `homepage/index.html` |
 | `/festivals/` | `festivals:list` | `festivals.views.festivals()` | `festivals/festival_list.html` |
 | `/festivals/available/` | `festivals:available` | `festivals.views.available_festivals()` | `festivals/available.html` |
-| `/festivals/<int:festival_id>/` | `festivals:detail` | `festivals.views.festival_detail()` | `festivals/festival_detail.html` |
+| `/festivals/<slug:slug>/` | `festivals:detail` | `festivals.views.festival_detail()` | `festivals/festival_detail.html` |
 | `/applications/` | `applications:list` | `applications.views.applications()` | `applications/application_list.html` |
 | `/applications/statistics/` | `applications:statistics` | `applications.views.statistics()` | `applications/statistics.html` |
 | `/applications/<int:application_id>/` | `applications:detail` | `applications.views.application_detail()` | `applications/application_detail.html` |
@@ -289,8 +296,11 @@ Festival (1) ──< Application >── (1) Participant
 | `name` | CharField | `max_length=200` |
 | `festival_date` | DateField | дата, а не строка |
 | `max_places` | PositiveIntegerField | только неотрицательные числа |
+| `is_large` | GeneratedField | вычисляется базой: `max_places >= 100` (ПР10) |
+| `slug` | SlugField | `unique=True`, `editable=False`, заполняется автоматически (ПР10) |
 
-Метод `is_registration_open(on_date)`, `Meta.ordering = ["festival_date", "pk"]`.
+Метод `is_registration_open(on_date)`, `get_absolute_url()` (адрес страницы по
+`slug`), `Meta.ordering = ["festival_date", "pk"]`.
 
 `Participant` – `participants/models.py`:
 
@@ -312,8 +322,11 @@ Festival (1) ──< Application >── (1) Participant
 `PROTECT` запрещает удалить фестиваль или участника, у которых есть заявки
 (история заявок не теряется). В базе поля `festival` и `participant`
 хранятся столбцами `festival_id` и `participant_id`. Свойство `is_active`
-(заявка занимает место) и метод `cancel()` (`save(update_fields=["status"])`).
-Модели зарегистрированы в административной панели (`admin.py`).
+(заявка занимает место), методы `approve()`, `reject()`, `cancel()`
+(`save(update_fields=["status"])`). С ПР10 у модели собственный менеджер
+`ApplicationQuerySet` с методами `active()`, `cancelled()`, `for_date()` и
+`for_festival()`. Модели зарегистрированы в административной панели
+(`admin.py`, см. раздел «Административная панель (ПР10)»).
 
 ### Миграции и перенос данных
 
@@ -340,7 +353,7 @@ python db/import_sqlite_to_orm.py   # перенести данные в мод�
 | Вид | ORM-выражение | Где |
 |---|---|---|
 | набор объектов | `Festival.objects.order_by("name")`, `Participant.objects.order_by("name")` | формы фильтров заявок |
-| один объект | `get_object_or_404(festivals_with_places(today), pk=festival_id)` | `/festivals/<id>/` |
+| один объект | `get_object_or_404(festivals_with_places(today), slug=slug)` | `/festivals/<slug>/` |
 | один объект + связи | `get_object_or_404(Application.objects.select_related("festival", "participant"), pk=...)` | `/applications/<id>/` |
 | фильтр по одному полю | `.filter(status=status)` | `/applications/?status=` |
 | фильтр по нескольким условиям | `.filter(festival_date__gte=on_date, free__gte=places)` | `/festivals/available/` |
@@ -355,7 +368,8 @@ python db/import_sqlite_to_orm.py   # перенести данные в мод�
 | `annotate()` с условным `Count` | `Count("applications", filter=Q(applications__status__in=ACTIVE))`, `free=F("max_places") - F("taken")` | `/festivals/`, статистика |
 | `aggregate()` | `Festival.objects.aggregate(Count, Sum, Avg, Min, Max)` | статистика |
 | группировка | `Application.objects.values("status").annotate(applications_count=Count("id"))` | `/applications/`, статистика |
-| `count()` | `Application.objects.filter(status__in=ACTIVE).count()` | статистика |
+| `count()` | `Application.objects.active().count()` | статистика, главная |
+| методы менеджера | `Application.objects.active()`, `.cancelled()`, `.for_date()`, `.for_festival()` | представления, тесты |
 | срез (LIMIT) | `Festival.objects.filter(festival_date__gte=today).order_by("festival_date")[:3]` | `/` |
 | пагинация | `Paginator(applications_list, 3).get_page(request.GET.get("page"))` | `/applications/` |
 
@@ -381,6 +395,86 @@ python db/import_sqlite_to_orm.py   # перенести данные в мод�
 При `DEBUG = True` (кроме запуска тестов) подключается панель Django Debug
 Toolbar: на вкладке SQL видны запросы, которые сформировал ORM, в том числе
 `JOIN` от `select_related()`.
+
+## Административная панель (ПР10)
+
+### Вход и локализация
+
+Панель доступна по адресу `/admin/` (`festival_site/urls.py`).
+Суперпользователь создаётся командой:
+
+```text
+python manage.py createsuperuser
+```
+
+Язык интерфейса – русский (`LANGUAGE_CODE = "ru-RU"`), часовой пояс –
+`Europe/Moscow`. У приложений, моделей и полей заданы `verbose_name` и
+`verbose_name_plural`, поэтому в админке русские названия разделов,
+столбцов и кнопок.
+
+### Настройка `ModelAdmin`
+
+| Модель | `list_display` | Поиск (`search_fields`) | Фильтры (`list_filter`) |
+|---|---|---|---|
+| `Festival` | `id`, `name`, `festival_date`, `max_places`, `is_large`, `active_applications_count`, `free_places`, `site_link` | `name` | `festival_date`, `is_large` |
+| `Participant` | `id`, `name`, `email`, `phone`, `birth_date`, `active_applications_count` | `name`, `email` | `birth_date` |
+| `Application` | `id`, `festival`, `participant`, `festival_date`, `status`, `is_active` | `festival__name`, `participant__name`, `participant__email` | `status`, `festival`, `festival__festival_date` |
+
+Дополнительно для всех моделей настроены `list_display_links` (какая
+колонка ведёт в карточку), `ordering` (сортировка по умолчанию),
+`list_per_page = 20` (пагинация списка) и `readonly_fields` (`id`, а у
+фестиваля ещё `is_large` и `slug`). У `Festival` и `Participant` задан
+`date_hierarchy` (навигация по датам над списком), у `Application` –
+`date_hierarchy = "festival__festival_date"` (дата связанного фестиваля),
+`list_editable = ("status",)` (смена статуса прямо в списке),
+`autocomplete_fields` (выбор фестиваля и участника с поиском) и
+`list_select_related` (связанные объекты загружаются одним запросом).
+
+### Связанные объекты в карточке (`TabularInline`)
+
+В карточке фестиваля показаны его заявки (участник и статус), в карточке
+участника – его заявки (фестиваль и статус). Формы встроены через
+`admin.TabularInline` с `extra = 0`, `can_delete = False` и
+`show_change_link = True`: заявки не теряются при редактировании
+фестиваля или участника, а ссылка открывает карточку заявки.
+
+### Вычисляемые столбцы
+
+`FestivalAdmin.get_queryset()` добавляет `Count("applications",
+filter=Q(applications__status__in=Application.ACTIVE_STATUSES))` и
+`free = F("max_places") - active_count`; `ParticipantAdmin` считает число
+активных заявок участника. Значения выводятся методами с
+`@admin.display(description=..., ordering=...)`, поэтому по столбцам можно
+сортировать, а лишних запросов нет. Отменённые заявки место не занимают –
+то же правило, что и на сайте.
+
+### Массовые действия
+
+У заявок доступны действия `approve_applications` («Одобрить выбранные
+заявки»), `cancel_applications` («Отменить выбранные заявки») и
+`restore_applications` («Вернуть выбранные заявки в работу»). Первые два
+вызывают методы модели `approve()`/`cancel()` и обновляют только поле
+`status`, третье – `QuerySet.update()`. После выполнения выводится
+сообщение с количеством изменённых записей.
+
+### Вычисляемое поле и slug
+
+`Festival.is_large` – `GeneratedField` (`db_persist=True`): значение
+`max_places >= 100` вычисляет сама СУБД и пересчитывает при изменении
+`max_places`. `Festival.slug` формируется в `save()` транслитерацией
+названия (`unidecode` + `slugify`) с добавлением `pk`; существующие записи
+заполнены миграцией данных
+`festivals/migrations/0003_populate_festival_slugs.py`, затем на поле
+добавлено ограничение `unique=True`. Метод `get_absolute_url()` возвращает
+`/festivals/<slug>/`, маршрут использует конвертер `<slug:slug>`.
+
+### Контекстный процессор
+
+`homepage/context_processors.py::site_context` передаёт во все шаблоны
+название сайта и количество фестивалей и заявок. Для страниц `/admin/` и
+`/__debug__/` счётчики не запрашиваются, чтобы не нагружать админку
+лишними запросами. Процессор подключён в `TEMPLATES["OPTIONS"]
+["context_processors"]`.
 
 ## База данных SQLite (ПР7)
 
@@ -544,9 +638,12 @@ festival_registration/
 │   ├── urls.py
 │   └── views.py
 ├── festivals/         – Django-приложение: модель Festival и страницы
-│   ├── models.py        – модель Festival (ПР9)
-│   ├── admin.py
+│   ├── models.py        – модель Festival, GeneratedField, slug (ПР9–ПР10)
+│   ├── admin.py         – админка фестиваля и inline заявок (ПР10)
 │   ├── migrations/0001_initial.py
+│   ├── migrations/0002_festival_is_large_festival_slug.py
+│   ├── migrations/0003_populate_festival_slugs.py
+│   ├── migrations/0004_alter_festival_slug.py
 │   ├── templates/festivals/
 │   │   ├── festival_list.html
 │   │   ├── festival_detail.html
@@ -556,11 +653,11 @@ festival_registration/
 │   └── views.py
 ├── participants/      – Django-приложение: модель Participant (ПР9)
 │   ├── models.py
-│   ├── admin.py
+│   ├── admin.py         – админка участника и inline заявок (ПР10)
 │   └── migrations/0001_initial.py
 ├── applications/      – Django-приложение: модель Application и страницы
-│   ├── models.py        – модель Application (ПР9)
-│   ├── admin.py
+│   ├── models.py        – модель Application, ApplicationQuerySet (ПР9–ПР10)
+│   ├── admin.py         – админка заявок и массовые действия (ПР10)
 │   ├── migrations/0001_initial.py
 │   ├── templates/applications/
 │   │   ├── application_list.html
@@ -580,6 +677,8 @@ festival_registration/
 │   ├── applications.json
 │   └── festivals.sqlite – база данных SQLite (ПР7)
 ├── db.sqlite3         – база Django (создаётся migrate, в Git не хранится)
+├── scripts/
+│   └── pr10_orm_demo.py – демонстрация ORM-запросов ПР10 (SQL и результаты)
 └── tests/
     ├── conftest.py      – фикстуры: тестовая база с данными проекта
     ├── test_festivals.py
@@ -588,7 +687,8 @@ festival_registration/
     ├── test_storage.py
     ├── test_validators.py
     ├── test_database.py – схема, импорт, ключи, параметры
-    ├── test_orm.py      – модели, связи, миграции, перенос (ПР9)
+    ├── test_orm.py      – модели, связи, миграции, N+1, менеджер (ПР9–ПР10)
+    ├── test_admin.py    – админка, inline, действия, GeneratedField (ПР10)
     └── test_web.py      – страницы Django с данными через ORM
 ```
 
@@ -634,6 +734,15 @@ pytest -v
 связей (`PROTECT`, обратные связи, `cancel()`, CRUD), согласованности
 миграций, скрипта переноса и страниц Django (фильтры, поиск, сортировка,
 пагинация, некорректные параметры, 404) на тестовой базе pytest-django.
+С ПР10 – тесты административной панели (регистрация моделей, столбцы,
+поиск, фильтры, inline, массовые действия), `GeneratedField`, методов
+менеджера и отсутствия N+1 при `select_related()`.
+
+Демонстрация ORM-запросов с SQL и результатами:
+
+```text
+python scripts/pr10_orm_demo.py
+```
 
 ## Проверка качества кода
 

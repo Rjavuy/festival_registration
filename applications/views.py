@@ -64,7 +64,8 @@ def applications(request: HttpRequest) -> HttpResponse:
     if status in Application.Status.values:
         applications_list = applications_list.filter(status=status)
     elif status == "active":
-        applications_list = applications_list.filter(status__in=ACTIVE)
+        # Метод собственного менеджера заявок (ПР10).
+        applications_list = applications_list.active()
     else:
         status = ""
 
@@ -204,7 +205,7 @@ def statistics(request: HttpRequest) -> HttpResponse:
     )
 
     context = {
-        "active_count": Application.objects.filter(status__in=ACTIVE).count(),
+        "active_count": Application.objects.active().count(),
         "summary": summary,
         "status_counts": (
             Application.objects

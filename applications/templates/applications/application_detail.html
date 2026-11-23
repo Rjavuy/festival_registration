@@ -15,7 +15,7 @@
                 <h1 class="h2 card-title">Заявка №{{ application.id }}</h1>
                 <p class="card-text">
                     <strong>Фестиваль:</strong>
-                    <a href="{% url 'festivals:detail' application.festival.id %}">
+                    <a href="{{ application.festival.get_absolute_url }}">
                         {{ application.festival.name }}</a>,
                     {{ application.festival.festival_date|date:"d.m.Y" }}
                 </p>

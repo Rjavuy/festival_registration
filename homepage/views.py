@@ -21,13 +21,8 @@ def index(request: HttpRequest) -> HttpResponse:
     )
     context = {
         "upcoming": upcoming,
-        # exclude(): все заявки, кроме отменённых и отклонённых.
-        "applications_in_work": Application.objects.exclude(
-            status__in=[
-                Application.Status.CANCELLED,
-                Application.Status.REJECTED,
-            ],
-        ).count(),
+        # Метод менеджера: только активные заявки (ПР10).
+        "applications_in_work": Application.objects.active().count(),
     }
     return render(request, "homepage/index.html", context)
 

@@ -56,10 +56,10 @@ def festivals(request: HttpRequest) -> HttpResponse:
     return render(request, "festivals/festival_list.html", context)
 
 
-def festival_detail(request: HttpRequest, festival_id: int) -> HttpResponse:
+def festival_detail(request: HttpRequest, slug: str) -> HttpResponse:
     """Карточка фестиваля и заявки на него; если не найден – 404."""
     today = date.today()
-    festival = get_object_or_404(festivals_with_places(today), pk=festival_id)
+    festival = get_object_or_404(festivals_with_places(today), slug=slug)
     # Обратная связь: заявки фестиваля вместе с участниками одним запросом.
     festival_applications = (
         festival.applications

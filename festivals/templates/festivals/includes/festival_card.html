@@ -9,7 +9,7 @@
                 свободно {{ item.free }} из {{ item.max_places }}
             </p>
             <a
-                href="{% url 'festivals:detail' item.id %}"
+                href="{{ item.get_absolute_url }}"
                 class="btn btn-sm btn-primary"
             >
                 Подробнее

@@ -19,7 +19,7 @@
     <ul class="list-group mb-4">
         {% for festival in upcoming %}
             <li class="list-group-item d-flex justify-content-between">
-                <a href="{% url 'festivals:detail' festival.id %}">{{ festival.name }}</a>
+                <a href="{{ festival.get_absolute_url }}">{{ festival.name }}</a>
                 <span class="text-muted">{{ festival.festival_date|date:"d.m.Y" }}</span>
             </li>
         {% empty %}

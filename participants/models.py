@@ -29,6 +29,7 @@ class Participant(models.Model):
         blank=True,
         default="",
         verbose_name="Телефон",
+        help_text="Необязательно, например +7 916 123-45-67.",
     )
 
     birth_date = models.DateField(

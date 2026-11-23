@@ -77,6 +77,38 @@ def test_crud(db):
     assert not Festival.objects.filter(pk=festival.pk).exists()
 
 
+def test_select_related_removes_n_plus_one(
+    project_data,
+    django_assert_num_queries,
+):
+    """select_related() заменяет N+1 запросов одним запросом с JOIN."""
+    with django_assert_num_queries(1):
+        for application in Application.objects.select_related(
+            "festival", "participant",
+        ):
+            application.festival.name
+            application.participant.name
+
+    with django_assert_num_queries(1 + 2 * Application.objects.count()):
+        for application in Application.objects.all():
+            application.festival.name
+            application.participant.name
+
+
+def test_manager_methods(project_data):
+    """Методы ApplicationQuerySet выбирают заявки по статусу и дате."""
+    assert Application.objects.active().count() == 4
+    assert Application.objects.cancelled().count() == 1
+    assert list(
+        Application.objects.for_date(date(2026, 12, 15)).values_list(
+            "pk", flat=True,
+        ),
+    ) == [1, 2]
+    assert Application.objects.for_festival(
+        Festival.objects.get(pk=3),
+    ).count() == 2
+
+
 def test_default_status_and_phone(db):
     festival = Festival.objects.create(
         name="Ф", festival_date=date(2027, 1, 1), max_places=1,
