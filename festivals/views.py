@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from django.contrib import messages
 from django.db.models import (
     BooleanField,
     Count,
@@ -11,10 +12,12 @@ from django.db.models import (
     QuerySet,
 )
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from applications.models import Application
 
+from .forms import AvailableFestivalsForm, FestivalForm
 from .models import Festival
 
 # Условие «заявка активна» для подсчёта занятых мест через обратную связь
@@ -78,31 +81,73 @@ def festival_detail(request: HttpRequest, slug: str) -> HttpResponse:
 
 def available_festivals(request: HttpRequest) -> HttpResponse:
     """Фестивали, куда на выбранную дату можно подать заявку."""
-    selected_date = request.GET.get("date", "").strip()
-    places_value = request.GET.get("places", "1").strip()
-    places = max(int(places_value), 1) if places_value.isdigit() else 1
-    error = None
+    # Форма проверяет дату и число мест (ПР11); при первом открытии
+    # страницы она пустая и результаты не показываются.
+    form = AvailableFestivalsForm(request.GET or None)
     results = Festival.objects.none()
 
-    if selected_date:
-        try:
-            on_date = date.fromisoformat(selected_date)
-        except ValueError:
-            error = "Укажите дату в формате ГГГГ-ММ-ДД."
-        else:
-            # Несколько условий: дата фестиваля не раньше выбранной
-            # и свободных мест не меньше нужного (фильтр по аннотации –
-            # аналог HAVING).
-            results = (
-                festivals_with_places(on_date)
-                .filter(festival_date__gte=on_date, free__gte=places)
-                .order_by("festival_date")
-            )
+    if form.is_valid():
+        on_date = form.cleaned_data["date"]
+        places = form.cleaned_data["places"] or 1
+        # Несколько условий: дата фестиваля не раньше выбранной
+        # и свободных мест не меньше нужного (фильтр по аннотации –
+        # аналог HAVING).
+        results = (
+            festivals_with_places(on_date)
+            .filter(festival_date__gte=on_date, free__gte=places)
+            .order_by("festival_date")
+        )
 
     context = {
-        "selected_date": selected_date,
-        "places": places,
+        "form": form,
         "results": results,
-        "error": error,
+        "searched": form.is_bound and form.is_valid(),
     }
     return render(request, "festivals/available.html", context)
+
+
+def festival_create(request: HttpRequest) -> HttpResponse:
+    """Добавление фестиваля через ModelForm, в том числе с изображением."""
+    if request.method == "POST":
+        # request.FILES обязателен для загрузки изображения (ПР11).
+        form = FestivalForm(request.POST, request.FILES)
+        if form.is_valid():
+            festival = form.save()
+            messages.success(request, "Фестиваль добавлен.")
+            return redirect(festival.get_absolute_url())
+    else:
+        # Начальное значение даты – сегодня (ПР11, initial).
+        form = FestivalForm(initial={"festival_date": timezone.localdate()})
+
+    context = {
+        "form": form,
+        "title": "Добавить фестиваль",
+    }
+    return render(request, "festivals/festival_form.html", context)
+
+
+def festival_update(
+    request: HttpRequest,
+    slug: str,
+) -> HttpResponse:
+    """Редактирование фестиваля; форма получает существующий объект."""
+    festival = get_object_or_404(Festival, slug=slug)
+    if request.method == "POST":
+        form = FestivalForm(
+            request.POST,
+            request.FILES,
+            instance=festival,
+        )
+        if form.is_valid():
+            festival = form.save()
+            messages.success(request, "Фестиваль изменён.")
+            return redirect(festival.get_absolute_url())
+    else:
+        form = FestivalForm(instance=festival)
+
+    context = {
+        "form": form,
+        "title": f"Редактировать «{festival.name}»",
+        "festival": festival,
+    }
+    return render(request, "festivals/festival_form.html", context)

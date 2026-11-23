@@ -10,7 +10,10 @@
 реляционную базу SQLite и получались SQL-запросами, на ПР9 сущности описаны
 моделями Django, а веб-страницы получают данные через Django ORM. На ПР10
 настроена административная панель Django, добавлены вычисляемое поле,
-URL-идентификатор фестиваля, менеджер заявок и контекстный процессор.
+URL-идентификатор фестиваля, менеджер заявок и контекстный процессор. На
+ПР11 добавлены формы Django: фильтрация заявок, регистрация участника,
+создание и редактирование фестивалей и заявок, отмена через POST и
+загрузка изображений.
 
 ## Используемые технологии
 
@@ -19,6 +22,9 @@ URL-идентификатор фестиваля, менеджер заявок
 - Django ORM, модели и миграции – доступ к данным (ПР9);
 - Django Admin – административная панель с настройкой списков, поиска,
   фильтров и встроенных форм (ПР10);
+- Django Forms (`Form`, `ModelForm`) – ввод, фильтрация и валидация
+  данных (ПР11);
+- Pillow – обработка загружаемых изображений (ПР11);
 - SQLite – СУБД (`db.sqlite3` – база Django, `data/festivals.sqlite` –
   база ПР7, источник для переноса);
 - язык SQL и модуль `sqlite3` – SQL-слой ПР7;
@@ -67,7 +73,10 @@ URL-идентификатор фестиваля, менеджер заявок
   данные через Django ORM;
 - администрирование фестивалей, участников и заявок в `/admin/`:
   вычисляемые столбцы, поиск, фильтры, встроенные заявки в карточках,
-  массовые действия и переход на страницу объекта сайта.
+  массовые действия и переход на страницу объекта сайта;
+- веб-формы: фильтр заявок, поиск свободных фестивалей, регистрация
+  участника, создание и редактирование фестиваля и заявки, отмена заявки
+  POST-запросом, загрузка афиши фестиваля.
 
 ## Основные классы
 
@@ -164,8 +173,14 @@ Django: регистрация и вход будут реализованы п�
 | `/` | `homepage:index` | `homepage.views.index()` | `homepage/index.html` |
 | `/festivals/` | `festivals:list` | `festivals.views.festivals()` | `festivals/festival_list.html` |
 | `/festivals/available/` | `festivals:available` | `festivals.views.available_festivals()` | `festivals/available.html` |
+| `/festivals/create/` | `festivals:create` | `festivals.views.festival_create()` | `festivals/festival_form.html` |
+| `/festivals/<slug:slug>/edit/` | `festivals:update` | `festivals.views.festival_update()` | `festivals/festival_form.html` |
 | `/festivals/<slug:slug>/` | `festivals:detail` | `festivals.views.festival_detail()` | `festivals/festival_detail.html` |
+| `/participants/register/` | `participants:register` | `participants.views.register()` | `participants/participant_form.html` |
 | `/applications/` | `applications:list` | `applications.views.applications()` | `applications/application_list.html` |
+| `/applications/create/` | `applications:create` | `applications.views.application_create()` | `applications/application_form.html` |
+| `/applications/<int:application_id>/edit/` | `applications:update` | `applications.views.application_update()` | `applications/application_form.html` |
+| `/applications/<int:application_id>/cancel/` | `applications:cancel` | `applications.views.application_cancel()` | — (POST, редирект) |
 | `/applications/statistics/` | `applications:statistics` | `applications.views.statistics()` | `applications/statistics.html` |
 | `/applications/<int:application_id>/` | `applications:detail` | `applications.views.application_detail()` | `applications/application_detail.html` |
 
@@ -476,6 +491,104 @@ filter=Q(applications__status__in=Application.ACTIVE_STATUSES))` и
 лишними запросами. Процессор подключён в `TEMPLATES["OPTIONS"]
 ["context_processors"]`.
 
+## Формы Django (ПР11)
+
+### Классы форм
+
+| Форма | База | Поля | Проверка |
+|---|---|---|---|
+| `ApplicationFilterForm` | `forms.Form` | `q`, `festival`, `participant`, `status`, `date_from`, `sort` | длина поиска ≥ 2 символов, корректная дата, допустимые статус и сортировка |
+| `AvailableFestivalsForm` | `forms.Form` | `date`, `places` | дата обязательна, число мест ≥ 1 |
+| `FestivalForm` | `ModelForm` | `name`, `festival_date`, `max_places`, `image` | непустое название, мест ≥ 1 и не меньше занятых |
+| `ParticipantForm` | `ModelForm` | `name`, `email`, `phone`, `birth_date` | возраст ≥ 14 лет, формат телефона, уникальный email |
+| `ApplicationForm` | `ModelForm` | `festival`, `participant` | возраст, дедлайн, свободные места, повторная активная заявка |
+
+Формы лежат в `applications/forms.py`, `festivals/forms.py` и
+`participants/forms.py`; представления только вызывают `is_valid()` и
+`save()`, правила валидации не дублируются в шаблонах и view-функциях.
+
+### Фильтрация списка заявок
+
+`ApplicationFilterForm` разбирает GET-параметры списка. View применяет
+только прошедшие проверку значения: поиск по имени, email и фестивалю
+(`Q`-условие), статус, выбранные фестиваль и участника, дату и
+сортировку. Если одно поле заполнено неверно, остальные фильтры
+продолжают работать, а ошибка выводится под полем. Ссылки пагинации
+сохраняют GET-параметры через `{% querystring %}`.
+
+`AvailableFestivalsForm` заменил ручной разбор `request.GET` на странице
+`/festivals/available/`: дата обязательна, число мест проверяется как
+целое ≥ 1, ошибки выводятся рядом с полями.
+
+### Создание и редактирование
+
+- `FestivalForm` используется на `/festivals/create/` и
+  `/festivals/<slug>/edit/`. Форма принимает `request.POST` и
+  `request.FILES`, шаблон содержит
+  `enctype="multipart/form-data"`. При создании дата подставляется из
+  `initial`, при редактировании передаётся `instance`.
+- `ParticipantForm` доступна на `/participants/register/`. После
+  успешной регистрации пользователь переходит к форме заявки с уже
+  выбранным участником.
+- `ApplicationForm` используется на `/applications/create/` и
+  `/applications/<id>/edit/`. Начальные значения фестиваля и участника
+  берутся из GET-параметров (`?festival=1`, `?participant=2`), при
+  редактировании — из `instance`. Поле `status` в форму не включено:
+  новая заявка получает «Отправлена», статусы меняет организатор в
+  админке.
+
+### Бизнес-правила в формах
+
+`ApplicationForm.clean()` проверяет:
+
+- участнику не меньше 14 лет на текущую дату;
+- регистрация на фестиваль ещё не закончилась;
+- у фестиваля есть свободные места (учитываются только активные заявки);
+- у участника нет другой активной заявки на этот фестиваль.
+
+При редактировании собственная заявка исключается из подсчёта
+(`exclude(pk=self.instance.pk)`), поэтому сохранение без изменений не
+даёт ложных ошибок. `FestivalForm.clean_max_places()` не разрешает
+уменьшить вместимость ниже числа уже занятых мест.
+
+### Отмена заявки через POST
+
+Отмена реализована представлением `application_cancel()` с
+`@require_POST`: GET-запрос возвращает 405, повторная отмена уже
+отменённой заявки — 404. Запись не удаляется, вызывается
+`Application.cancel()`, после чего статус меняется на «Отменена» и место
+на фестивале освобождается. В карточке заявки кнопка отмены — это форма
+с `{% csrf_token %}`, а не ссылка.
+
+### Изображения фестивалей
+
+В модель `Festival` добавлено необязательное поле
+`image = ImageField(upload_to="festivals/")`, миграция
+`festivals/0006_festival_image.py`. В `settings.py` заданы `MEDIA_URL`
+и `MEDIA_ROOT = BASE_DIR / "media"`, в корневом `urls.py` при `DEBUG`
+подключена раздача медиафайлов. Загруженный файл сохраняется в
+`media/festivals/`, в базе хранится путь; афиша выводится в карточке
+фестиваля и на его странице. Каталог `media/` исключён из Git.
+
+### Оформление и ошибки
+
+Общий партиал `templates/includes/form_fields.html` выводит подпись,
+поле, `help_text`, ошибки отдельного поля и `non_field_errors`. Поля
+получают Bootstrap-классы через `widgets`, даты используют
+`<input type="date">`, изображение — `ClearableFileInput`. Сообщения
+об успешном сохранении выводятся через `django.contrib.messages`.
+
+### Маршруты
+
+| URL | Имя | Назначение |
+|---|---|---|
+| `/festivals/create/` | `festivals:create` | создание фестиваля |
+| `/festivals/<slug>/edit/` | `festivals:update` | редактирование фестиваля |
+| `/participants/register/` | `participants:register` | регистрация участника |
+| `/applications/create/` | `applications:create` | подача заявки |
+| `/applications/<id>/edit/` | `applications:update` | редактирование заявки |
+| `/applications/<id>/cancel/` | `applications:cancel` | отмена заявки (POST) |
+
 ## База данных SQLite (ПР7)
 
 ### Текущий этап разработки
@@ -624,9 +737,10 @@ festival_registration/
 │   ├── asgi.py
 │   └── wsgi.py
 ├── templates/         – шаблоны уровня проекта
-│   ├── base.html        – базовый шаблон
+│   ├── base.html        – базовый шаблон, сообщения
 │   └── includes/
-│       └── navigation.html
+│       ├── navigation.html
+│       └── form_fields.html – общий вывод полей формы (ПР11)
 ├── homepage/          – Django-приложение: главная, 404, статика
 │   ├── static/homepage/
 │   │   ├── css/style.css
@@ -638,30 +752,40 @@ festival_registration/
 │   ├── urls.py
 │   └── views.py
 ├── festivals/         – Django-приложение: модель Festival и страницы
-│   ├── models.py        – модель Festival, GeneratedField, slug (ПР9–ПР10)
+│   ├── models.py        – модель Festival, GeneratedField, slug, image
+│   ├── forms.py         – FestivalForm, AvailableFestivalsForm (ПР11)
 │   ├── admin.py         – админка фестиваля и inline заявок (ПР10)
 │   ├── migrations/0001_initial.py
 │   ├── migrations/0002_festival_is_large_festival_slug.py
 │   ├── migrations/0003_populate_festival_slugs.py
 │   ├── migrations/0004_alter_festival_slug.py
+│   ├── migrations/0005_alter_festival_max_places.py
+│   ├── migrations/0006_festival_image.py
 │   ├── templates/festivals/
 │   │   ├── festival_list.html
 │   │   ├── festival_detail.html
+│   │   ├── festival_form.html
 │   │   ├── available.html
 │   │   └── includes/festival_card.html
 │   ├── urls.py
 │   └── views.py
 ├── participants/      – Django-приложение: модель Participant (ПР9)
 │   ├── models.py
+│   ├── forms.py         – ParticipantForm (ПР11)
+│   ├── views.py         – регистрация участника (ПР11)
+│   ├── urls.py
 │   ├── admin.py         – админка участника и inline заявок (ПР10)
+│   ├── templates/participants/participant_form.html
 │   └── migrations/0001_initial.py
 ├── applications/      – Django-приложение: модель Application и страницы
 │   ├── models.py        – модель Application, ApplicationQuerySet (ПР9–ПР10)
+│   ├── forms.py         – фильтр, ApplicationForm (ПР11)
 │   ├── admin.py         – админка заявок и массовые действия (ПР10)
 │   ├── migrations/0001_initial.py
 │   ├── templates/applications/
 │   │   ├── application_list.html
 │   │   ├── application_detail.html
+│   │   ├── application_form.html
 │   │   ├── statistics.html
 │   │   └── includes/application_status.html
 │   ├── urls.py
@@ -677,6 +801,7 @@ festival_registration/
 │   ├── applications.json
 │   └── festivals.sqlite – база данных SQLite (ПР7)
 ├── db.sqlite3         – база Django (создаётся migrate, в Git не хранится)
+├── media/             – загруженные изображения (ПР11, в Git не хранится)
 ├── scripts/
 │   └── pr10_orm_demo.py – демонстрация ORM-запросов ПР10 (SQL и результаты)
 └── tests/
@@ -689,6 +814,7 @@ festival_registration/
     ├── test_database.py – схема, импорт, ключи, параметры
     ├── test_orm.py      – модели, связи, миграции, N+1, менеджер (ПР9–ПР10)
     ├── test_admin.py    – админка, inline, действия, GeneratedField (ПР10)
+    ├── test_forms.py    – формы, валидация, CSRF, изображения (ПР11)
     └── test_web.py      – страницы Django с данными через ORM
 ```
 
@@ -736,7 +862,10 @@ pytest -v
 пагинация, некорректные параметры, 404) на тестовой базе pytest-django.
 С ПР10 – тесты административной панели (регистрация моделей, столбцы,
 поиск, фильтры, inline, массовые действия), `GeneratedField`, методов
-менеджера и отсутствия N+1 при `select_related()`.
+менеджера и отсутствия N+1 при `select_related()`. С ПР11 – тесты форм
+(фильтрация, возраст, телефон, свободные места, повторная заявка), CSRF,
+создания и редактирования фестивалей и заявок, отмены POST-запросом и
+загрузки изображений.
 
 Демонстрация ORM-запросов с SQL и результатами:
 
@@ -752,7 +881,7 @@ flake8 . --extend-exclude=venv
 
 ## План развития
 
-- формы подачи и обработки заявок в веб-интерфейсе;
-- регистрация и вход пользователей;
+- аутентификация и разграничение прав участников и организаторов;
+- формы обработки заявок организатором на сайте;
 - разработка API;
 - контейнеризация (Docker) и CI/CD.

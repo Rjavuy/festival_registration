@@ -34,6 +34,16 @@ class Festival(models.Model):
         help_text="Сколько участников может принять фестиваль.",
     )
 
+    # Изображение (ПР11): файл хранится в MEDIA_ROOT/festivals/,
+    # в базе данных остаётся путь к нему.
+    image = models.ImageField(
+        upload_to="festivals/",
+        blank=True,
+        null=True,
+        verbose_name="Изображение",
+        help_text="Необязательно: афиша или фотография фестиваля.",
+    )
+
     # Вычисляемое поле базы данных (ПР10): признак крупного фестиваля.
     # Значение формирует СУБД и пересчитывает при изменении max_places.
     is_large = models.GeneratedField(

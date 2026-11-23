@@ -36,6 +36,24 @@
         <p>Заявка с указанным идентификатором отсутствует.</p>
     {% endif %}
 
+    {% if application.is_active %}
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            <a href="{% url 'applications:update' application.pk %}"
+               class="btn btn-outline-primary">
+                Редактировать заявку
+            </a>
+            {# Отмена изменяет состояние, поэтому отправляется POST-запросом. #}
+            <form method="post"
+                  action="{% url 'applications:cancel' application.pk %}"
+                  class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger">
+                    Отменить заявку
+                </button>
+            </form>
+        </div>
+    {% endif %}
+
     <a href="{% url 'applications:list' %}" class="btn btn-outline-secondary mt-3">
         ← к списку заявок
     </a>

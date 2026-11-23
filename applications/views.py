@@ -1,7 +1,6 @@
 """Страницы заявок и статистики: данные через Django ORM (ПР9)."""
 
-from datetime import date
-
+from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import (
     Avg,
@@ -15,11 +14,18 @@ from django.db.models import (
     Sum,
 )
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from festivals.models import Festival
 from participants.models import Participant
 
+from .forms import (
+    DEFAULT_SORT,
+    SORT_FIELDS,
+    ApplicationFilterForm,
+    ApplicationForm,
+)
 from .models import Application
 
 ACTIVE = Application.ACTIVE_STATUSES
@@ -27,28 +33,26 @@ ACTIVE = Application.ACTIVE_STATUSES
 # Записей на странице списка заявок.
 APPLICATIONS_PER_PAGE = 3
 
-# Разрешённые значения параметра sort -> поля для order_by().
-# Пользовательский ввод не передаётся в order_by() напрямую.
-SORT_FIELDS = {
-    "id": ("id",),
-    "date": ("festival__festival_date", "id"),
-    "festival": ("festival__name", "id"),
-    "participant": ("participant__name", "id"),
-    "status": ("status", "id"),
-    "new": ("-id",),
-}
-DEFAULT_SORT = "id"
-
 
 def applications(request: HttpRequest) -> HttpResponse:
-    """Список заявок: поиск, фильтры, сортировка и пагинация."""
-    query = request.GET.get("q", "").strip()
-    status = request.GET.get("status", "").strip()
-    festival_id = request.GET.get("festival", "").strip()
-    participant_id = request.GET.get("participant", "").strip()
-    date_from = request.GET.get("date_from", "").strip()
-    sort = request.GET.get("sort", DEFAULT_SORT).strip()
-    errors = []
+    """Список заявок: форма фильтрации, сортировка и пагинация."""
+    # Форма разбирает и проверяет GET-параметры (ПР11). При первом
+    # открытии страницы она не связана с данными и просто пуста.
+    form = ApplicationFilterForm(request.GET or None)
+    if form.is_bound:
+        form.is_valid()
+        data = form.cleaned_data
+    else:
+        data = {}
+
+    query = data.get("q", "")
+    status = data.get("status", "")
+    festival = data.get("festival")
+    participant = data.get("participant")
+    date_from = data.get("date_from")
+    sort = data.get("sort") or DEFAULT_SORT
+    if sort not in SORT_FIELDS:
+        sort = DEFAULT_SORT
 
     applications_list = Application.objects.all()
 
@@ -60,42 +64,25 @@ def applications(request: HttpRequest) -> HttpResponse:
             | Q(festival__name__icontains=query)
         )
 
-    # Фильтр по одному полю; неизвестный статус игнорируется.
+    # Фильтр по статусу: конкретный статус или только активные.
     if status in Application.Status.values:
         applications_list = applications_list.filter(status=status)
     elif status == "active":
-        # Метод собственного менеджера заявок (ПР10).
         applications_list = applications_list.active()
-    else:
-        status = ""
 
-    # Фильтры по внешним ключам; нечисловые значения игнорируются.
-    if festival_id.isdigit():
+    # Фильтры по выбранным объектам формы.
+    if festival is not None:
+        applications_list = applications_list.filter(festival=festival)
+    if participant is not None:
         applications_list = applications_list.filter(
-            festival_id=int(festival_id)
+            participant=participant,
         )
-    else:
-        festival_id = ""
-    if participant_id.isdigit():
+
+    # Фильтр по дате фестиваля: поле формы уже проверено.
+    if date_from is not None:
         applications_list = applications_list.filter(
-            participant_id=int(participant_id)
+            festival__festival_date__gte=date_from,
         )
-    else:
-        participant_id = ""
-
-    # Фильтр по полю связанной модели с проверкой даты.
-    if date_from:
-        try:
-            on_date = date.fromisoformat(date_from)
-        except ValueError:
-            errors.append("Дата указана неверно – фильтр по дате не применён.")
-        else:
-            applications_list = applications_list.filter(
-                festival__festival_date__gte=on_date
-            )
-
-    if sort not in SORT_FIELDS:
-        sort = DEFAULT_SORT
 
     # Только нужные поля: значения связанных моделей через F(),
     # результат – словари (values()), JOIN формирует ORM.
@@ -128,6 +115,7 @@ def applications(request: HttpRequest) -> HttpResponse:
     page_obj = paginator.get_page(request.GET.get("page"))
 
     context = {
+        "form": form,
         "applications": page_obj,
         "page_obj": page_obj,
         "statistics": (
@@ -136,16 +124,6 @@ def applications(request: HttpRequest) -> HttpResponse:
             .annotate(applications_count=Count("id"))
             .order_by("status")
         ),
-        "statuses": Application.Status.values,
-        "festivals": Festival.objects.order_by("name"),
-        "participants": Participant.objects.order_by("name"),
-        "query": query,
-        "selected_status": status,
-        "selected_festival": festival_id,
-        "selected_participant": participant_id,
-        "date_from": date_from,
-        "sort": sort,
-        "errors": errors,
     }
     return render(request, "applications/application_list.html", context)
 
@@ -172,6 +150,90 @@ LOAD_SORT_FIELDS = {
     "name": ("name",),
     "date": ("festival_date",),
 }
+
+
+def application_create(request: HttpRequest) -> HttpResponse:
+    """Подача заявки через ModelForm с проверкой правил проекта."""
+    if request.method == "POST":
+        form = ApplicationForm(request.POST)
+        if form.is_valid():
+            application = form.save()
+            messages.success(
+                request,
+                f"Заявка №{application.pk} успешно подана.",
+            )
+            return redirect(
+                "applications:detail",
+                application_id=application.pk,
+            )
+    else:
+        # Начальные значения из ссылок «Подать заявку» на страницах
+        # фестиваля и участника.
+        initial = {}
+        festival_id = request.GET.get("festival", "")
+        if festival_id.isdigit():
+            festival = Festival.objects.filter(
+                pk=int(festival_id),
+            ).first()
+            if festival is not None:
+                initial["festival"] = festival
+        participant_id = request.GET.get("participant", "")
+        if participant_id.isdigit():
+            participant = Participant.objects.filter(
+                pk=int(participant_id),
+            ).first()
+            if participant is not None:
+                initial["participant"] = participant
+        form = ApplicationForm(initial=initial)
+
+    context = {
+        "form": form,
+        "title": "Подать заявку",
+    }
+    return render(request, "applications/application_form.html", context)
+
+
+def application_update(
+    request: HttpRequest,
+    application_id: int,
+) -> HttpResponse:
+    """Редактирование активной заявки тем же ModelForm с instance."""
+    application = get_object_or_404(
+        Application.objects.active(),
+        pk=application_id,
+    )
+    if request.method == "POST":
+        form = ApplicationForm(request.POST, instance=application)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Заявка изменена.")
+            return redirect(
+                "applications:detail",
+                application_id=application.pk,
+            )
+    else:
+        form = ApplicationForm(instance=application)
+
+    context = {
+        "form": form,
+        "title": f"Редактировать заявку №{application.pk}",
+    }
+    return render(request, "applications/application_form.html", context)
+
+
+@require_POST
+def application_cancel(
+    request: HttpRequest,
+    application_id: int,
+) -> HttpResponse:
+    """Отменить активную заявку POST-запросом (не удаляя запись)."""
+    application = get_object_or_404(
+        Application.objects.active(),
+        pk=application_id,
+    )
+    application.cancel()
+    messages.success(request, f"Заявка №{application.pk} отменена.")
+    return redirect("applications:detail", application_id=application.pk)
 
 
 def statistics(request: HttpRequest) -> HttpResponse:

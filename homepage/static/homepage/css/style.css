@@ -50,3 +50,13 @@ body {
     color: #6c757d;
     font-size: 0.9rem;
 }
+
+.festival-image {
+    max-height: 320px;
+    object-fit: cover;
+}
+
+.festival-card-image {
+    max-height: 140px;
+    object-fit: cover;
+}

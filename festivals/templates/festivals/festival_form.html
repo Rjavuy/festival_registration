@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} – Фестивали{% endblock %}
+
+{% block content %}
+    <h1 class="mb-3">{{ title }}</h1>
+
+    {# enctype обязателен, чтобы браузер передал файл изображения. #}
+    <form method="post" enctype="multipart/form-data"
+          class="card card-body mb-3" novalidate>
+        {% csrf_token %}
+        {% include "includes/form_fields.html" %}
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Сохранить</button>
+            {% if festival %}
+                <a href="{{ festival.get_absolute_url }}"
+                   class="btn btn-outline-secondary">Отмена</a>
+            {% else %}
+                <a href="{% url 'festivals:list' %}"
+                   class="btn btn-outline-secondary">Отмена</a>
+            {% endif %}
+        </div>
+    </form>
+{% endblock %}

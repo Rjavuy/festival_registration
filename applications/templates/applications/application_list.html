@@ -3,7 +3,12 @@
 {% block title %}Заявки – Фестивали{% endblock %}
 
 {% block content %}
-    <h1 class="mb-3">Заявки</h1>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="mb-0">Заявки</h1>
+        <a href="{% url 'applications:create' %}" class="btn btn-primary">
+            Подать заявку
+        </a>
+    </div>
     <p class="text-muted">
         Найдено: {{ page_obj.paginator.count }}.
         Всего по статусам:
@@ -12,70 +17,74 @@
         {% endfor %}
     </p>
 
-    <form method="get" class="card card-body mb-3">
+    <form method="get" class="card card-body mb-3" novalidate>
+        {% if form.non_field_errors %}
+            <div class="alert alert-danger">
+                {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+            </div>
+        {% endif %}
         <div class="row g-2 align-items-end">
             <div class="col-md-4">
-                <label for="q" class="form-label">Поиск</label>
-                <input type="search" id="q" name="q" value="{{ query }}" class="form-control"
-                       placeholder="Участник, email или фестиваль">
+                <label for="{{ form.q.id_for_label }}" class="form-label">
+                    {{ form.q.label }}
+                </label>
+                {{ form.q }}
+                {% for error in form.q.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
             </div>
             <div class="col-md-4">
-                <label for="festival" class="form-label">Фестиваль</label>
-                <select id="festival" name="festival" class="form-select">
-                    <option value="">Все фестивали</option>
-                    {% for festival in festivals %}
-                        <option value="{{ festival.pk }}"{% if selected_festival == festival.pk|stringformat:"s" %} selected{% endif %}>
-                            {{ festival.name }}
-                        </option>
-                    {% endfor %}
-                </select>
+                <label for="{{ form.festival.id_for_label }}" class="form-label">
+                    {{ form.festival.label }}
+                </label>
+                {{ form.festival }}
+                {% for error in form.festival.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
             </div>
             <div class="col-md-4">
-                <label for="participant" class="form-label">Участник</label>
-                <select id="participant" name="participant" class="form-select">
-                    <option value="">Все участники</option>
-                    {% for participant in participants %}
-                        <option value="{{ participant.pk }}"{% if selected_participant == participant.pk|stringformat:"s" %} selected{% endif %}>
-                            {{ participant.name }}
-                        </option>
-                    {% endfor %}
-                </select>
+                <label for="{{ form.participant.id_for_label }}" class="form-label">
+                    {{ form.participant.label }}
+                </label>
+                {{ form.participant }}
+                {% for error in form.participant.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
             </div>
             <div class="col-md-3">
-                <label for="status" class="form-label">Статус</label>
-                <select id="status" name="status" class="form-select">
-                    <option value="">Все статусы</option>
-                    <option value="active"{% if selected_status == "active" %} selected{% endif %}>Активные</option>
-                    {% for status in statuses %}
-                        <option value="{{ status }}"{% if status == selected_status %} selected{% endif %}>{{ status }}</option>
-                    {% endfor %}
-                </select>
+                <label for="{{ form.status.id_for_label }}" class="form-label">
+                    {{ form.status.label }}
+                </label>
+                {{ form.status }}
+                {% for error in form.status.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
             </div>
             <div class="col-md-3">
-                <label for="date_from" class="form-label">Фестиваль не раньше</label>
-                <input type="date" id="date_from" name="date_from" value="{{ date_from }}" class="form-control">
+                <label for="{{ form.date_from.id_for_label }}" class="form-label">
+                    {{ form.date_from.label }}
+                </label>
+                {{ form.date_from }}
+                {% for error in form.date_from.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
             </div>
             <div class="col-md-3">
-                <label for="sort" class="form-label">Сортировать по</label>
-                <select id="sort" name="sort" class="form-select">
-                    <option value="id"{% if sort == "id" %} selected{% endif %}>номеру</option>
-                    <option value="new"{% if sort == "new" %} selected{% endif %}>сначала новые</option>
-                    <option value="date"{% if sort == "date" %} selected{% endif %}>дате фестиваля</option>
-                    <option value="festival"{% if sort == "festival" %} selected{% endif %}>фестивалю</option>
-                    <option value="participant"{% if sort == "participant" %} selected{% endif %}>участнику</option>
-                    <option value="status"{% if sort == "status" %} selected{% endif %}>статусу</option>
-                </select>
+                <label for="{{ form.sort.id_for_label }}" class="form-label">
+                    {{ form.sort.label }}
+                </label>
+                {{ form.sort }}
+                {% for error in form.sort.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
             </div>
             <div class="col-md-3">
                 <button type="submit" class="btn btn-primary">Показать</button>
-                <a href="{% url 'applications:list' %}" class="btn btn-outline-secondary">Сбросить</a>
+                <a href="{% url 'applications:list' %}"
+                   class="btn btn-outline-secondary">Сбросить</a>
             </div>
         </div>
     </form>
-
-    {% for error in errors %}
-        <div class="alert alert-warning">{{ error }}</div>
-    {% endfor %}
 
     <div class="list-group mb-3">
         {% for application in applications %}
