@@ -1,18 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}
-    {% if application %}
-        Заявка №{{ application.id }} – Фестивали
-    {% else %}
-        Заявка не найдена – Фестивали
-    {% endif %}
-{% endblock %}
-
 {% block content %}
     {% if application %}
         <div class="card">
             <div class="card-body">
-                <h1 class="h2 card-title">Заявка №{{ application.id }}</h1>
+                <h1 class="h2 card-title">{{ title }}</h1>
                 <p class="card-text">
                     <strong>Фестиваль:</strong>
                     <a href="{{ application.festival.get_absolute_url }}">

@@ -5,5 +5,9 @@ from . import views
 app_name = "participants"
 
 urlpatterns = [
-    path("register/", views.register, name="register"),
+    path(
+        "register/",
+        views.ParticipantCreateView.as_view(),
+        name="register",
+    ),
 ]

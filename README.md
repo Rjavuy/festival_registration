@@ -13,7 +13,9 @@
 URL-идентификатор фестиваля, менеджер заявок и контекстный процессор. На
 ПР11 добавлены формы Django: фильтрация заявок, регистрация участника,
 создание и редактирование фестивалей и заявок, отмена через POST и
-загрузка изображений.
+загрузка изображений. На ПР13 функциональные представления переведены на
+классовые (CBV), добавлены пагинация списка заявок, дополнительный
+контекст и примесь `DataMixin` для заголовков страниц.
 
 ## Используемые технологии
 
@@ -24,6 +26,8 @@ URL-идентификатор фестиваля, менеджер заявок
   фильтров и встроенных форм (ПР10);
 - Django Forms (`Form`, `ModelForm`) – ввод, фильтрация и валидация
   данных (ПР11);
+- Django CBV (`TemplateView`, `ListView`, `DetailView`, `CreateView`,
+  `UpdateView`, `FormView`) – классовые представления и пагинация (ПР13);
 - Pillow – обработка загружаемых изображений (ПР11);
 - SQLite – СУБД (`db.sqlite3` – база Django, `data/festivals.sqlite` –
   база ПР7, источник для переноса);
@@ -76,7 +80,10 @@ URL-идентификатор фестиваля, менеджер заявок
   массовые действия и переход на страницу объекта сайта;
 - веб-формы: фильтр заявок, поиск свободных фестивалей, регистрация
   участника, создание и редактирование фестиваля и заявки, отмена заявки
-  POST-запросом, загрузка афиши фестиваля.
+  POST-запросом, загрузка афиши фестиваля;
+- классовые представления: главная страница, списки, карточки, создание
+  и редактирование объектов, постраничный вывод заявок с сохранением
+  фильтров и сортировки, единые заголовки страниц через `DataMixin`.
 
 ## Основные классы
 
@@ -270,9 +277,10 @@ View-функции не формируют HTML: с ПР9 они получаю
 Подключение в `base.html`: `{% load static %}` и
 `{% static 'homepage/css/style.css' %}`.
 
-Веб-интерфейс только отображает данные; формы ещё не используются. Добавление фестивалей, регистрация участников, подача,
-одобрение и отмена заявок доступны в консольной версии (JSON) и появятся
-в вебе вместе с формами Django.
+Веб-интерфейс получает данные через Django ORM, ввод и фильтрация
+выполняются формами Django (ПР11), а страницы описаны классовыми
+представлениями (ПР13). Добавление фестивалей, регистрация участников,
+подача, редактирование и отмена заявок доступны и в веб-версии.
 
 ## Django ORM (ПР9)
 
@@ -386,7 +394,7 @@ python db/import_sqlite_to_orm.py   # перенести данные в мод�
 | `count()` | `Application.objects.active().count()` | статистика, главная |
 | методы менеджера | `Application.objects.active()`, `.cancelled()`, `.for_date()`, `.for_festival()` | представления, тесты |
 | срез (LIMIT) | `Festival.objects.filter(festival_date__gte=today).order_by("festival_date")[:3]` | `/` |
-| пагинация | `Paginator(applications_list, 3).get_page(request.GET.get("page"))` | `/applications/` |
+| пагинация | `ListView.paginate_by = 3`, в шаблоне `page_obj` и `{% querystring page=... %}` | `/applications/` |
 
 `Count(..., filter=Q(...))` считает только активные заявки и сохраняет в
 выборке фестивали и участников без заявок (значение 0) – аналог `LEFT JOIN`
@@ -401,9 +409,11 @@ python db/import_sqlite_to_orm.py   # перенести данные в мод�
 `status`), `page`. Некорректные значения не приводят к ошибке: неверная
 дата выводит предупреждение, нечисловые идентификаторы и неизвестная
 сортировка игнорируются, неверный номер страницы даёт первую страницу.
-Фильтры применяются, затем сортировка, затем пагинация (3 заявки на
-страницу). Ссылки страниц формируются тегом `{% querystring page=... %}`,
-поэтому фильтры и сортировка сохраняются при переходе.
+Фильтры и сортировка применяются в `get_queryset()` класса
+`ApplicationListView`, затем `ListView` разбивает результат на страницы
+(`paginate_by = 3`). Ссылки страниц формируются тегом
+`{% querystring page=... %}`, поэтому фильтры и сортировка сохраняются
+при переходе.
 
 ### Django Debug Toolbar
 
@@ -589,6 +599,64 @@ filter=Q(applications__status__in=Application.ACTIVE_STATUSES))` и
 | `/applications/<id>/edit/` | `applications:update` | редактирование заявки |
 | `/applications/<id>/cancel/` | `applications:cancel` | отмена заявки (POST) |
 
+## Классовые представления (ПР13)
+
+### Примесь `DataMixin`
+
+Общая примесь находится в `festival_site/utils.py` и подключается первой
+в списке наследования, например
+`class ApplicationListView(DataMixin, ListView)`. Она:
+
+- хранит `title_page` – заголовок страницы, который попадает в контекст
+  как `title`; `base.html` выводит его в `<title>` и заголовок `<h1>`;
+- задаёт `paginate_by = 3` – размер страницы для классов-списков;
+- поддерживает `extra_context` и метод `get_mixin_context()`, который
+  добавляет заголовок и вычисленные значения в контекст;
+- копирует `extra_context` в `__init__`, чтобы представления не изменяли
+  общий словарь друг друга.
+
+### Представления
+
+| URL | Класс | Базовый класс | Особенности |
+|---|---|---|---|
+| `/` | `HomePageView` | `TemplateView` | `get_context_data()`: три ближайших фестиваля, число активных заявок |
+| `/festivals/` | `FestivalListView` | `ListView` | `get_queryset()`: места, поиск по названию; `query` в контексте |
+| `/festivals/available/` | `AvailableFestivalsView` | `FormView` | форма из GET-параметров, результаты поиска в `get_context_data()` |
+| `/festivals/<slug>/` | `FestivalDetailView` | `DetailView` | выборка с `taken`/`free`, заявки фестиваля, `can_apply` |
+| `/festivals/create/` | `FestivalCreateView` | `CreateView` | `get_initial()`, `form_valid()`, сообщение об успехе |
+| `/festivals/<slug>/edit/` | `FestivalUpdateView` | `UpdateView` | поиск по `slug`, `form_valid()`, сообщение |
+| `/applications/` | `ApplicationListView` | `ListView` | фильтры, сортировка, пагинация, `get_queryset()` |
+| `/applications/<id>/` | `ApplicationDetailView` | `DetailView` | `pk_url_kwarg`, `select_related()`, 404 для отсутствующей заявки |
+| `/applications/create/` | `ApplicationCreateView` | `CreateView` | начальные значения из GET, `get_success_url()`, сообщение |
+| `/applications/<id>/edit/` | `ApplicationUpdateView` | `UpdateView` | только активные заявки, сообщение |
+| `/applications/statistics/` | `StatisticsView` | `TemplateView` | `aggregate()`, `annotate()`, группировка |
+| `/participants/register/` | `ParticipantCreateView` | `CreateView` | после регистрации открывает форму заявки с участником |
+
+Отмена заявки осталась функцией `application_cancel()` с `@require_POST`:
+она не показывает страницу, а меняет статус и перенаправляет обратно.
+
+### Контекст и переопределения
+
+- `extra_context` и `get_context_data()` передают дополнительные данные:
+  форму фильтра, статистику, результаты поиска, заявки фестиваля;
+- `get_queryset()` выбирает и фильтрует объекты: поиск, статусы, даты,
+  аннотации `taken`/`free`, `select_related()` для связанных моделей;
+- `form_valid()` сохраняет объект через форму и добавляет сообщение
+  `django.contrib.messages`, правила валидации остаются в формах ПР11;
+- `get_initial()` подставляет дату фестиваля, а также фестиваль и
+  участника из GET-параметров;
+- `DetailView` сам возвращает 404, если объект не найден, поэтому
+  отдельные ветки «не найдено» в шаблонах не нужны.
+
+### Пагинация
+
+`ApplicationListView` наследует `paginate_by = 3` от `DataMixin`.
+`ListView` передаёт в шаблон `page_obj`, `paginator` и `is_paginated`,
+а ссылки страниц сохраняют фильтры и сортировку через
+`{% querystring page=... %}`. Метод `paginate_queryset()` переопределён:
+нечисловой параметр `page` открывает первую страницу, а не отдаёт 404,
+как было в прежней ручной пагинации.
+
 ## База данных SQLite (ПР7)
 
 ### Текущий этап разработки
@@ -734,6 +802,7 @@ festival_registration/
 ├── festival_site/     – настройки Django-проекта
 │   ├── settings.py
 │   ├── urls.py          – корневые маршруты и handler404
+│   ├── utils.py         – примесь DataMixin для классовых представлений (ПР13)
 │   ├── asgi.py
 │   └── wsgi.py
 ├── templates/         – шаблоны уровня проекта
@@ -750,7 +819,7 @@ festival_registration/
 │   │   ├── index.html
 │   │   └── 404.html
 │   ├── urls.py
-│   └── views.py
+│   └── views.py         – HomePageView (TemplateView), 404 (ПР13)
 ├── festivals/         – Django-приложение: модель Festival и страницы
 │   ├── models.py        – модель Festival, GeneratedField, slug, image
 │   ├── forms.py         – FestivalForm, AvailableFestivalsForm (ПР11)
@@ -768,11 +837,11 @@ festival_registration/
 │   │   ├── available.html
 │   │   └── includes/festival_card.html
 │   ├── urls.py
-│   └── views.py
+│   └── views.py         – ListView, DetailView, CreateView, UpdateView, FormView (ПР13)
 ├── participants/      – Django-приложение: модель Participant (ПР9)
 │   ├── models.py
 │   ├── forms.py         – ParticipantForm (ПР11)
-│   ├── views.py         – регистрация участника (ПР11)
+│   ├── views.py         – ParticipantCreateView (ПР13)
 │   ├── urls.py
 │   ├── admin.py         – админка участника и inline заявок (ПР10)
 │   ├── templates/participants/participant_form.html
@@ -789,7 +858,7 @@ festival_registration/
 │   │   ├── statistics.html
 │   │   └── includes/application_status.html
 │   ├── urls.py
-│   └── views.py
+│   └── views.py         – ListView, DetailView, CreateView, UpdateView, TemplateView (ПР13)
 ├── models/            – классы предметной области (ПР3)
 │   ├── __init__.py
 │   ├── festivals.py     – класс Festival и функции фестивалей
@@ -815,6 +884,7 @@ festival_registration/
     ├── test_orm.py      – модели, связи, миграции, N+1, менеджер (ПР9–ПР10)
     ├── test_admin.py    – админка, inline, действия, GeneratedField (ПР10)
     ├── test_forms.py    – формы, валидация, CSRF, изображения (ПР11)
+    ├── test_cbv.py      – классовые представления, DataMixin, пагинация (ПР13)
     └── test_web.py      – страницы Django с данными через ORM
 ```
 
@@ -865,7 +935,10 @@ pytest -v
 менеджера и отсутствия N+1 при `select_related()`. С ПР11 – тесты форм
 (фильтрация, возраст, телефон, свободные места, повторная заявка), CSRF,
 создания и редактирования фестивалей и заявок, отмены POST-запросом и
-загрузки изображений.
+загрузки изображений. С ПР13 – тесты классовых представлений: базовые
+классы и `DataMixin`, заголовки страниц, пагинация и сохранение
+GET-параметров, `get_context_data()`, `get_initial()`, ограничение
+выборки `UpdateView` активными заявками.
 
 Демонстрация ORM-запросов с SQL и результатами:
 

@@ -1,13 +1,5 @@
 {% extends "base.html" %}
 
-{% block title %}
-    {% if festival %}
-        {{ festival.name }} – Фестивали
-    {% else %}
-        Фестиваль не найден – Фестивали
-    {% endif %}
-{% endblock %}
-
 {% block content %}
     {% if festival %}
         <div class="card festival-card mb-3">

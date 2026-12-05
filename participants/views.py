@@ -1,33 +1,35 @@
-"""Регистрация участника через форму Django (ПР11)."""
+"""Регистрация участника через классовое представление (ПР13)."""
 
 from django.contrib import messages
-from django.http import HttpRequest, HttpResponse
-from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.generic import CreateView
+
+from festival_site.utils import DataMixin
 
 from .forms import ParticipantForm
+from .models import Participant
 
 
-def register(request: HttpRequest) -> HttpResponse:
+class ParticipantCreateView(DataMixin, CreateView):
     """Зарегистрировать участника и предложить подать заявку."""
-    if request.method == "POST":
-        form = ParticipantForm(request.POST)
-        if form.is_valid():
-            participant = form.save()
-            messages.success(
-                request,
-                f"Участник «{participant.name}» зарегистрирован.",
-            )
-            # Сразу открываем форму заявки с выбранным участником.
-            return redirect(
-                f"{reverse('applications:create')}"
-                f"?participant={participant.pk}",
-            )
-    else:
-        form = ParticipantForm()
 
-    context = {
-        "form": form,
-        "title": "Регистрация участника",
-    }
-    return render(request, "participants/participant_form.html", context)
+    model = Participant
+    form_class = ParticipantForm
+    template_name = "participants/participant_form.html"
+    context_object_name = "participant"
+    title_page = "Регистрация участника"
+
+    def get_success_url(self):
+        """Сразу открыть форму заявки с выбранным участником."""
+        return (
+            f"{reverse('applications:create')}"
+            f"?participant={self.object.pk}"
+        )
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(
+            self.request,
+            f"Участник «{self.object.name}» зарегистрирован.",
+        )
+        return response

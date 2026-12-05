@@ -5,9 +5,17 @@ from . import views
 app_name = "festivals"
 
 urlpatterns = [
-    path("", views.festivals, name="list"),
-    path("available/", views.available_festivals, name="available"),
-    path("create/", views.festival_create, name="create"),
-    path("<slug:slug>/edit/", views.festival_update, name="update"),
-    path("<slug:slug>/", views.festival_detail, name="detail"),
+    path("", views.FestivalListView.as_view(), name="list"),
+    path(
+        "available/",
+        views.AvailableFestivalsView.as_view(),
+        name="available",
+    ),
+    path("create/", views.FestivalCreateView.as_view(), name="create"),
+    path(
+        "<slug:slug>/edit/",
+        views.FestivalUpdateView.as_view(),
+        name="update",
+    ),
+    path("<slug:slug>/", views.FestivalDetailView.as_view(), name="detail"),
 ]
